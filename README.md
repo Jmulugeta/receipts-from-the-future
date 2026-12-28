@@ -30,6 +30,10 @@ npm.cmd run dev
 
 Open the local URL Vite prints. Vite proxies `/api` requests to the backend on port 8080.
 
+## Deploy to Render
+
+Create one Render Web Service for this repository and select the Docker runtime. Keep the repository root as the service root so Render uses the root `Dockerfile`. The image builds the Vite app, packages it into Spring Boot's static resources, and serves both the app and `/api` from the same service. Spring Boot listens on Render's `PORT` environment variable, with `8080` as the local default.
+
 ## Run backend tests
 
 ```powershell
