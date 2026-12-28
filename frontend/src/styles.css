@@ -58,3 +58,81 @@ h1 { font:700 clamp(36px,6vw,62px)/1.02 'Playfair Display',serif; letter-spacing
   .receipt-crumpled { animation:none !important; max-height:190px; transform:none; clip-path:polygon(2% 4%,14% 0,27% 5%,39% 1%,53% 6%,66% 0,80% 5%,98% 2%,95% 17%,100% 31%,94% 47%,99% 64%,93% 82%,98% 96%,77% 92%,61% 100%,45% 94%,28% 99%,12% 93%,0 97%,5% 78%,0 60%,6% 42%,1% 23%); }
   .receipt-crumpled::after { opacity:.75; animation:none !important; }
 }
+
+/* A short arrival from tomorrow's checkout counter. */
+.page-shell.future-printing { position:relative; isolation:isolate; }
+.page-shell.future-printing::before { content:""; position:fixed; inset:0; z-index:1; pointer-events:none; background:rgba(11,20,24,.68); animation:future-dim 220ms ease-out both; }
+@keyframes future-dim { from { opacity:0; } to { opacity:1; } }
+.future-printing .receipt-column { position:relative; z-index:2; }
+.printer-console { min-height:48px; display:flex; align-items:center; justify-content:center; gap:12px; margin:0 0 5px; padding:7px 13px; border:1px solid #253b32; border-bottom:0; border-radius:7px 7px 0 0; background:#22342d; color:#d5e7c5; box-shadow:inset 0 1px 0 #ffffff12; font-family:'DM Mono',monospace; }
+.printer-console-label { color:#bdcbb9; font-size:8px; letter-spacing:.8px; }
+.date-window { position:relative; display:block; width:54px; height:20px; overflow:hidden; border:1px solid #526950; border-radius:3px; background:#101a16; box-shadow:inset 0 0 7px #91da7030; color:#c8f1a5; font-size:11px; font-weight:500; line-height:18px; text-align:center; }
+.date-wheel { position:absolute; inset:0; display:block; }
+.date-now,.date-future { position:absolute; inset:0; display:block; }
+.date-now { opacity:0; transform:translateY(-120%); }
+.date-future { opacity:1; transform:translateY(0); }
+.future-printing .date-now { animation:date-wheel-out 770ms cubic-bezier(.4,0,.2,1) 100ms both; }
+.future-printing .date-future { animation:date-wheel-in 770ms cubic-bezier(.4,0,.2,1) 100ms both; }
+@keyframes date-wheel-out { from { opacity:1; transform:translateY(0); filter:blur(0); } 65% { opacity:1; } to { opacity:0; transform:translateY(-130%); filter:blur(1px); } }
+@keyframes date-wheel-in { from { opacity:0; transform:translateY(130%); filter:blur(1px); } 35% { opacity:1; } to { opacity:1; transform:translateY(0); filter:blur(0); } }
+.printer-ready-light { width:7px; height:7px; border-radius:50%; background:#77a987; box-shadow:0 0 0 2px #77a98720; }
+.future-printing .printer-ready-light { background:#baff79; box-shadow:0 0 9px 3px #a9ff75a8; animation:ready-pulse 420ms ease-in-out infinite alternate; }
+@keyframes ready-pulse { to { opacity:.55; box-shadow:0 0 3px 1px #a9ff7566; } }
+.printer-slot { position:relative; z-index:1; height:7px; margin:0 12px -3px; overflow:hidden; border:1px solid #172720; border-radius:7px; background:#111a16; box-shadow:inset 0 2px 4px #000b; }
+.printer-slot span { position:absolute; inset:1px 8%; display:block; transform:scaleX(0); transform-origin:center; background:#c4ff88; box-shadow:0 0 10px 3px #a4ff69; opacity:0; }
+.future-printing .printer-slot { animation:slot-open 340ms cubic-bezier(.2,.8,.2,1) 130ms both; }
+.future-printing .printer-slot span { animation:slot-glow 430ms ease-out 180ms both; }
+@keyframes slot-open { from { height:3px; box-shadow:inset 0 2px 4px #000b; } to { height:11px; box-shadow:0 0 16px 2px #a4ff6966,inset 0 2px 4px #000b; } }
+@keyframes slot-glow { 0% { opacity:0; transform:scaleX(0); } 65% { opacity:1; } 100% { opacity:.68; transform:scaleX(1); } }
+.skip-print { position:absolute; z-index:4; top:56px; right:0; min-height:34px; padding:6px 11px; border:1px solid #d0ddc4; border-radius:4px; background:#17251f; color:#f3f6ed; font-size:11px; font-weight:600; cursor:pointer; box-shadow:0 2px 8px #0004; }
+.skip-print:hover { background:#2e493b; }
+.skip-print:focus-visible { outline-color:#c4ff88; }
+.receipt-printing { position:relative; z-index:2; animation:future-paper-feed 2s cubic-bezier(.2,.72,.23,1) 180ms both; will-change:transform; }
+@keyframes future-paper-feed {
+  0% { transform:translate3d(0,-17px,0) rotate(-.28deg) scaleY(.97); }
+  15% { transform:translate3d(0,-7px,0) rotate(.18deg) scaleY(.99); }
+  25% { transform:translate3d(1px,-3px,0) rotate(.12deg) scaleY(1); }
+  30% { transform:translate3d(-1.2px,-1px,0) rotate(-.1deg); }
+  35% { transform:translate3d(.8px,0,0) rotate(.08deg); }
+  41% { transform:translate3d(-.6px,0,0) rotate(-.06deg); }
+  46% { transform:translate3d(0,0,0) rotate(0); }
+  100% { transform:translate3d(0,0,0) rotate(0) scaleY(1); }
+}
+.receipt-printing .print-line { animation-delay:calc(430ms + var(--line-index) * 84ms); }
+.receipt-printing .print-line-content { animation:thermal-ink 190ms ease-out both; animation-delay:calc(430ms + var(--line-index) * 84ms); }
+@keyframes thermal-ink { 0% { opacity:0; filter:blur(.75px) brightness(1.9); } 60% { opacity:.76; } 100% { opacity:1; filter:blur(0) brightness(1); } }
+.receipt-printing .stamp { opacity:0; animation:stamp-impact 360ms cubic-bezier(.16,.8,.25,1.35) 1.91s both; transform-origin:center; }
+@keyframes stamp-impact {
+  0% { opacity:0; transform:translateY(-9px) rotate(-11deg) scale(2.25); filter:blur(1px); }
+  55% { opacity:1; transform:translateY(2px) rotate(-3deg) scale(.91); filter:blur(0); }
+  76% { transform:translateY(-1px) rotate(-6deg) scale(1.04); }
+  100% { opacity:1; transform:translateY(0) rotate(-5deg) scale(1); filter:blur(0); }
+}
+.page-shell.future-stamp-impact { animation:printer-screen-shake 230ms linear 1.91s both; will-change:transform; }
+@keyframes printer-screen-shake {
+  0%,100% { transform:translate3d(0,0,0); }
+  18% { transform:translate3d(-3px,1px,0); }
+  38% { transform:translate3d(3px,-1px,0); }
+  58% { transform:translate3d(-2px,0,0); }
+  78% { transform:translate3d(1px,0,0); }
+}
+
+@media (max-width:700px) {
+  .printer-console { min-height:44px; }
+  .skip-print { top:52px; }
+  .page-shell.future-stamp-impact { animation-name:printer-screen-shake-mobile; }
+  @keyframes printer-screen-shake-mobile {
+    0%,100% { transform:translate3d(0,0,0); }
+    20% { transform:translate3d(-2px,0,0); }
+    40% { transform:translate3d(2px,0,0); }
+    60% { transform:translate3d(-1px,0,0); }
+    80% { transform:translate3d(1px,0,0); }
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .page-shell.future-printing::before { display:none; animation:none; }
+  .future-printing .date-now,.future-printing .date-future,.future-printing .printer-ready-light,.future-printing .printer-slot,.future-printing .printer-slot span { animation:none !important; }
+  .future-printing .date-now { display:none; }
+  .future-printing .date-future { transform:none; opacity:1; }
+  .receipt-printing,.receipt-printing .print-line,.receipt-printing .print-line-content,.receipt-printing .stamp,.future-stamp-impact { animation:none !important; animation-delay:0ms !important; transform:none; opacity:1; filter:none; grid-template-rows:1fr; }
+}

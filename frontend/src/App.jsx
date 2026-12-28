@@ -55,6 +55,21 @@ function playPrinterTick(context) {
   source.stop(context.currentTime + 0.045)
 }
 
+function playStampThunk(context) {
+  if (!context || context.state === 'closed') return
+  const oscillator = context.createOscillator()
+  const gain = context.createGain()
+  oscillator.type = 'sine'
+  oscillator.frequency.setValueAtTime(105, context.currentTime)
+  oscillator.frequency.exponentialRampToValueAtTime(48, context.currentTime + 0.11)
+  gain.gain.setValueAtTime(0.045, context.currentTime)
+  gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.12)
+  oscillator.connect(gain)
+  gain.connect(context.destination)
+  oscillator.start()
+  oscillator.stop(context.currentTime + 0.12)
+}
+
 export default function App() {
   const [values, setValues] = useState(initial)
   const [receipt, setReceipt] = useState(null)
@@ -63,10 +78,19 @@ export default function App() {
   const [choice, setChoice] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(false)
+  const [animationKey, setAnimationKey] = useState('')
   const audioContextRef = useRef(null)
   const canCalculate = values.item.trim() !== '' && values.price !== ''
   const signature = useMemo(() => JSON.stringify(values), [values])
   const printKey = receipt ? JSON.stringify(receipt) : ''
+  const printerDates = useMemo(() => {
+    const today = new Date()
+    const future = new Date(today)
+    future.setDate(future.getDate() + 30)
+    const format = (date) => new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit' }).format(date)
+    return { today: format(today), future: format(future) }
+  }, [])
+  const isPrinting = Boolean(receipt && animationKey === printKey && !choice)
 
   function update(key, value) {
     setValues((previous) => ({ ...previous, [key]: value }))
@@ -93,6 +117,19 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, canCalculate])
 
+  useEffect(() => {
+    if (!receipt || !printKey) { setAnimationKey(''); return }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setAnimationKey('')
+      return
+    }
+    setAnimationKey(printKey)
+    const finishTimer = setTimeout(() => {
+      setAnimationKey((current) => current === printKey ? '' : current)
+    }, 2550)
+    return () => clearTimeout(finishTimer)
+  }, [printKey])
+
   function handleSubmit(event) {
     event.preventDefault()
     setSubmitted(true)
@@ -113,20 +150,21 @@ export default function App() {
   function choose(action) {
     if (soundEnabled) playPrinterTick(audioContextRef.current)
     setChoice(action)
+    setAnimationKey('')
   }
 
   useEffect(() => {
-    if (!receipt || !printKey || choice || !soundEnabled || !audioContextRef.current) return
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    const lineCount = reducedMotion ? 1 : 13
+    if (!receipt || !isPrinting || choice || !soundEnabled || !audioContextRef.current) return
+    const lineCount = receipt.status ? 14 : 13
     const timers = Array.from({ length: lineCount }, (_, index) => setTimeout(() => {
       playPrinterTick(audioContextRef.current)
-    }, index * 95))
+    }, 470 + index * 86))
+    if (receipt.status) timers.push(setTimeout(() => playStampThunk(audioContextRef.current), 1900))
     return () => timers.forEach(clearTimeout)
-  }, [printKey, choice])
+  }, [animationKey, printKey, choice])
 
   const statusClass = receipt?.status?.toLowerCase()
-  return <main className="page-shell">
+  return <main className={`page-shell${isPrinting ? ' future-printing' : ''}${isPrinting && receipt?.status ? ' future-stamp-impact' : ''}`}>
     <header className="masthead">
       <a className="wordmark" href="#top" aria-label="Receipts From the Future home">R<span>F</span>F <i aria-hidden="true">✳</i></a>
       <span className="privacy-note"><span aria-hidden="true">●</span> No sign-up · nothing saved</span>
@@ -158,7 +196,17 @@ export default function App() {
       </form>
 
       <section className="receipt-column" aria-label="Your purchase receipt">
-        <div key={printKey || 'empty'} className={`receipt${receipt && !choice ? ' receipt-printing' : ''}${choice === 'buy' ? ' receipt-torn' : ''}${choice === 'walk' ? ' receipt-crumpled' : ''}`} aria-live="polite" aria-busy={loading}>
+        <div className="printer-console" aria-hidden="true">
+          <span className="printer-console-label">DESTINATION DATE · +30 DAYS</span>
+          <span className="date-window"><span className="date-wheel">
+            <span className="date-now">{printerDates.today}</span>
+            <span className="date-future">{printerDates.future}</span>
+          </span></span>
+          <span className="printer-ready-light" />
+        </div>
+        <div className={`printer-slot${isPrinting ? ' printer-slot-open' : ''}`} aria-hidden="true"><span /></div>
+        {isPrinting && <button type="button" className="skip-print" aria-label="Skip receipt animation" aria-controls="future-receipt" onClick={() => setAnimationKey('')}>Skip</button>}
+        <div id="future-receipt" key={printKey || 'empty'} className={`receipt${isPrinting ? ' receipt-printing' : ''}${choice === 'buy' ? ' receipt-torn' : ''}${choice === 'walk' ? ' receipt-crumpled' : ''}`} aria-live="polite" aria-busy={loading || isPrinting}>
           <PrintLine index={0}><div className="receipt-top"><span className="receipt-star" aria-hidden="true">✳</span><p>THE FUTURE YOU<br />SUPPLY CO.</p><span className="receipt-star" aria-hidden="true">✳</span></div></PrintLine>
           <PrintLine index={1}><p className="receipt-date">A MOMENT BEFORE THE PURCHASE</p></PrintLine>
           {!canCalculate ? <PrintLine index={2}><div className="empty-receipt"><span aria-hidden="true">▤</span><p>Your receipt will appear here.</p><small>Start with an item and its price.</small></div></PrintLine> : <>
@@ -167,13 +215,14 @@ export default function App() {
             <PrintLine index={4}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
             <PrintLine index={5}><><p className="receipt-label">TIME TO EARN IT</p><p className="big-number">{receipt ? `${Number(receipt.workHours).toFixed(2)}` : '…'} <span>hours</span></p><p className="receipt-caption">at {receipt ? money(Number(receipt.hourlyPay)) : money(Number(values.hourlyPay || 17))} take-home / hour</p></></PrintLine>
             <PrintLine index={6}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={7}><><p className="receipt-row"><span>After bills + this</span><strong>{receipt?.remainingAfterBillsAndPurchase != null ? money(Number(receipt.remainingAfterBillsAndPurchase)) : <span className="locked">add to unlock</span>}</strong></p>{receipt?.status && <p className={`stamp ${statusClass}`}>{receipt.status}</p>}</></PrintLine>
+            <PrintLine index={7}><p className="receipt-row"><span>After bills + this</span><strong>{receipt?.remainingAfterBillsAndPurchase != null ? money(Number(receipt.remainingAfterBillsAndPurchase)) : <span className="locked">add to unlock</span>}</strong></p></PrintLine>
             <PrintLine index={8}><><p className="receipt-row"><span>Goal delay</span><strong>{receipt?.weeksDelayed != null ? `${receipt.weeksDelayed} ${Number(receipt.weeksDelayed) === 1 ? 'week' : 'weeks'}` : <span className="locked">add to unlock</span>}</strong></p><p className="receipt-caption">Requires a savings goal and weekly savings amount.</p></></PrintLine>
             <PrintLine index={9}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
             <PrintLine index={10}><>{receipt?.futureYouNote && <p className="future-note">{receipt.futureYouNote}</p>}{error && <p className="inline-error" role="alert">{error}</p>}</></PrintLine>
             <PrintLine index={11}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
+            {receipt?.status && <PrintLine index={12}><p className={`stamp ${statusClass}`}>{receipt.status}</p></PrintLine>}
           </>}
-          <PrintLine index={12}><p className="receipt-foot">NO JUDGMENT. JUST A LITTLE PERSPECTIVE.</p></PrintLine>
+          <PrintLine index={receipt?.status ? 13 : 12}><p className="receipt-foot">NO JUDGMENT. JUST A LITTLE PERSPECTIVE.</p></PrintLine>
         </div>
         {canCalculate && <div className="decision-area">
           <p className="decision-prompt">What feels right?</p>
