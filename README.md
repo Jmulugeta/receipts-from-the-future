@@ -41,4 +41,11 @@ Set-Location .\backend
 .\mvnw.cmd test
 ```
 
+## Run frontend tests
+
+```powershell
+Set-Location .\frontend
+npm.cmd test
+```
+
 Financial inputs are held in browser memory only. The backend does not persist them or log request bodies.

@@ -7,12 +7,11 @@ import java.math.RoundingMode;
 public class ReceiptCalculator {
     private static final BigDecimal DEFAULT_PAY = new BigDecimal("17.00");
     private static final BigDecimal TIGHT_THRESHOLD = new BigDecimal("50.00");
-    private static final BigDecimal ZERO = BigDecimal.ZERO;
 
     public ReceiptResult calculate(ReceiptRequest request) {
         validate(request);
         BigDecimal pay = request.hourlyPay() == null ? DEFAULT_PAY : request.hourlyPay();
-        BigDecimal hours = request.price().divide(pay, 2, RoundingMode.HALF_UP);
+        BigDecimal hours = request.price().divide(pay, 6, RoundingMode.HALF_UP);
 
         BigDecimal remaining = null;
         String status = null;
@@ -27,9 +26,7 @@ public class ReceiptCalculator {
 
         BigDecimal weeksDelayed = null;
         if (request.savingsGoal() != null && request.weeklySavings() != null) {
-            if (request.weeklySavings().signum() == 0) {
-                weeksDelayed = request.price().signum() == 0 ? ZERO : null;
-            } else {
+            if (request.weeklySavings().signum() > 0) {
                 weeksDelayed = request.price().divide(request.weeklySavings(), 0, RoundingMode.CEILING);
             }
         }
@@ -52,7 +49,7 @@ public class ReceiptCalculator {
         if (request.item() == null || request.item().isBlank()) throw new IllegalArgumentException("Enter an item name.");
         if (request.item().trim().length() > 80) throw new IllegalArgumentException("Keep the item name to 80 characters or fewer.");
         if (request.price() == null) throw new IllegalArgumentException("Enter a price.");
-        if (request.price().signum() < 0) throw new IllegalArgumentException("Price must be zero or more.");
+        if (request.price().signum() <= 0) throw new IllegalArgumentException("Price must be greater than zero.");
         if (request.hourlyPay() != null && request.hourlyPay().signum() <= 0) throw new IllegalArgumentException("Hourly pay must be greater than zero.");
         if (request.currentBalance() != null && request.currentBalance().signum() < 0) throw new IllegalArgumentException("Current balance must be zero or more.");
         if (request.billsBeforePayday() != null && request.billsBeforePayday().signum() < 0) throw new IllegalArgumentException("Bills before payday must be zero or more.");

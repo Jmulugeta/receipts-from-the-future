@@ -14,9 +14,36 @@ class ReceiptCalculatorTest {
     void defaultsPayAndCalculatesHoursToTwoDecimals() {
         var result = calculator.calculate(new ReceiptRequest("Textbook", d("25"), null, null, null, null, null));
         assertEquals(d("17.00"), result.hourlyPay());
-        assertEquals(d("1.47"), result.workHours());
+        assertEquals(d("1.470588"), result.workHours());
         assertNull(result.status());
         assertNull(result.remainingAfterBillsAndPurchase());
+    }
+
+    @Test
+    void requestedTwoHundredDollarExampleUsesExactBackendHoursAndZeroBalanceIsTight() {
+        var noDetails = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null, null, null));
+        var result = calculator.calculate(new ReceiptRequest("Textbook", d("200"), d("17"), d("500"), d("300"), null, null));
+        var overdrawn = calculator.calculate(new ReceiptRequest("Textbook", d("200"), d("17"), d("500"), d("400"), null, null));
+        assertEquals(d("17.00"), noDetails.hourlyPay());
+        assertEquals(d("11.764706"), noDetails.workHours());
+        assertNull(noDetails.remainingAfterBillsAndPurchase());
+        assertNull(noDetails.weeksDelayed());
+        assertEquals(d("11.764706"), result.workHours());
+        assertEquals(d("0.00"), result.remainingAfterBillsAndPurchase());
+        assertEquals("TIGHT", result.status());
+        assertEquals(d("-100.00"), overdrawn.remainingAfterBillsAndPurchase());
+        assertEquals("OVERDRAWN", overdrawn.status());
+    }
+
+    @Test
+    void optionalResultsStayMissingUntilBothRelatedInputsArePresent() {
+        var missingBills = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, d("500"), null, null, null));
+        var missingWeeklySavings = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null, d("1000"), null));
+        var missingGoal = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null, null, d("25")));
+        assertNull(missingBills.remainingAfterBillsAndPurchase());
+        assertNull(missingBills.status());
+        assertNull(missingWeeklySavings.weeksDelayed());
+        assertNull(missingGoal.weeksDelayed());
     }
 
     @Test
@@ -36,17 +63,22 @@ class ReceiptCalculatorTest {
     void savingsDelayRoundsUpAndZeroWeeklySavingsDoesNotInventAResult() {
         var result = calculator.calculate(new ReceiptRequest("Shoes", d("31"), null, null, null, d("500"), d("15")));
         assertEquals(d("3"), result.weeksDelayed());
+        var requestedExample = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null, d("1000"), d("25")));
+        assertEquals(d("8"), requestedExample.weeksDelayed());
         var noSavings = calculator.calculate(new ReceiptRequest("Shoes", d("31"), null, null, null, d("500"), d("0")));
         assertNull(noSavings.weeksDelayed());
-        var free = calculator.calculate(new ReceiptRequest("Free", d("0"), null, null, null, d("500"), d("0")));
-        assertEquals(d("0"), free.weeksDelayed());
     }
 
     @Test
     void rejectsZeroPayAndNegativeAmounts() {
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), d("0"), null, null, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("0"), null, null, null, null, null)));
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("-1"), null, null, null, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), d("-1"), null, null, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, d("-1"), null, null, null)));
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, d("10"), d("-1"), null, null)));
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, null, null, d("-1"), null)));
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, null, null, null, d("-1"))));
     }
 
     @Test

@@ -141,3 +141,12 @@ h1 { font:700 clamp(36px,6vw,62px)/1.02 'Playfair Display',serif; letter-spacing
   .future-printing .date-future { transform:none; opacity:1; }
   .receipt-printing,.receipt-printing .print-line,.receipt-printing .print-line-content,.receipt-printing .stamp,.future-stamp-impact { animation:none !important; animation-delay:0ms !important; transform:none; opacity:1; filter:none; grid-template-rows:1fr; }
 }
+
+/* Numeric currency fields keep decimal entry without browser spinner controls. */
+.input-wrap input[type=number] { appearance:textfield; -moz-appearance:textfield; }
+.input-wrap input[type=number]::-webkit-inner-spin-button,.input-wrap input[type=number]::-webkit-outer-spin-button { appearance:none; -webkit-appearance:none; margin:0; }
+.decision-buttons button:hover:not(:disabled) { filter:brightness(.92); }
+.decision-buttons button:disabled { opacity:.55; cursor:wait; }
+.decision-buttons button:disabled:hover { filter:none; }
+.receipt-pending { min-height:124px; display:grid; align-content:center; gap:12px; padding:18px 3px; color:#405347; text-align:center; font:500 13px 'DM Sans',sans-serif; }
+@media (max-width:380px) { .optional-grid { grid-template-columns:1fr; gap:0; }.printer-console { gap:8px; }.printer-console-label { font-size:7px; }.receipt { padding-left:20px; padding-right:20px; } }

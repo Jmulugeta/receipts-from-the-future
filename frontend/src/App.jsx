@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { formatWorkHours, receiptForSignature, shareableReceiptFields } from './receiptState.js'
 
 const money = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
 const initial = { item: '', price: '', hourlyPay: '17', currentBalance: '', billsBeforePayday: '', savingsGoal: '', weeklySavings: '' }
@@ -9,19 +10,24 @@ async function getReceipt(values) {
   for (const key of ['currentBalance', 'billsBeforePayday', 'savingsGoal', 'weeklySavings']) {
     if (values[key] !== '') body[key] = values[key]
   }
-  const response = await fetch('/api/receipt', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
+  let response
+  try {
+    response = await fetch('/api/receipt', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+  } catch {
+    throw new Error("Can't reach the receipt printer. Check your connection and try again.")
+  }
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(result.error || 'Could not calculate this receipt. Check the amounts and try again.')
   return result
 }
 
-function Field({ id, label, value, onChange, hint, required = false, prefix }) {
+function Field({ id, label, value, onChange, hint, required = false, prefix, type = 'number', min = '0', step = '0.01' }) {
   return <label className="field" htmlFor={id}>
-    <span>{label}{required && <span className="required"> · required</span>}</span>
+    <span>{label}{required && <span className="required"> (required)</span>}</span>
     <span className="input-wrap">{prefix && <span aria-hidden="true" className="prefix">{prefix}</span>}
-      <input id={id} name={id} type="number" inputMode="decimal" min="0" step="0.01" value={value} onChange={(event) => onChange(event.target.value)} required={required} aria-describedby={hint ? `${id}-hint` : undefined} />
+      <input id={id} name={id} type={type} inputMode={type === 'number' ? 'decimal' : 'text'} min={type === 'number' ? min : undefined} step={type === 'number' ? step : undefined} maxLength={type === 'text' ? 80 : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={required} aria-describedby={hint ? `${id}-hint` : undefined} />
     </span>
     {hint && <small id={`${id}-hint`}>{hint}</small>}
   </label>
@@ -150,7 +156,7 @@ function createReceiptImage({ item, price, workHours, weeksDelayed }, siteUrl) {
   y += 76
   label('WORK TIME', y)
   y += 43
-  value([`${Number(workHours).toFixed(2)} hours`], y, '600 34px Georgia, serif')
+  value([`${formatWorkHours(workHours)} hours`], y, '600 34px Georgia, serif')
   y += 73
   if (hasDelay) {
     label('GOAL DELAY', y)
@@ -184,19 +190,22 @@ function downloadReceiptImage(blob) {
 export default function App() {
   const [values, setValues] = useState(initial)
   const [receipt, setReceipt] = useState(null)
+  const [receiptSignature, setReceiptSignature] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [choice, setChoice] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(false)
   const [animationKey, setAnimationKey] = useState('')
+  const [animationStartedAt, setAnimationStartedAt] = useState(0)
   const [sharing, setSharing] = useState(false)
   const [shareMessage, setShareMessage] = useState('')
   const [shareError, setShareError] = useState('')
   const audioContextRef = useRef(null)
   const canCalculate = values.item.trim() !== '' && values.price !== ''
   const signature = useMemo(() => JSON.stringify(values), [values])
-  const printKey = receipt ? JSON.stringify(receipt) : ''
+  const currentReceipt = receiptForSignature(receipt, receiptSignature, signature)
+  const printKey = currentReceipt ? JSON.stringify(currentReceipt) : ''
   const printerDates = useMemo(() => {
     const today = new Date()
     const future = new Date(today)
@@ -204,24 +213,29 @@ export default function App() {
     const format = (date) => new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit' }).format(date)
     return { today: format(today), future: format(future) }
   }, [])
-  const isPrinting = Boolean(receipt && animationKey === printKey && !choice)
+  const isPrinting = Boolean(currentReceipt && animationKey === printKey && !choice)
+  const weeklySavingsIsZero = values.savingsGoal !== '' && values.weeklySavings !== '' && Number(values.weeklySavings) === 0
 
   function update(key, value) {
     setValues((previous) => ({ ...previous, [key]: value }))
     setChoice('')
     setError('')
+    setLoading(true)
+    setAnimationKey('')
+    setShareMessage('')
+    setShareError('')
   }
 
   useEffect(() => {
-    if (!canCalculate) { setReceipt(null); setLoading(false); return }
+    if (!canCalculate) { setReceipt(null); setReceiptSignature(''); setLoading(false); return }
     let active = true
     setLoading(true)
     const timer = setTimeout(async () => {
       try {
         const result = await getReceipt(values)
-        if (active) { setReceipt(result); setError('') }
+        if (active) { setReceipt(result); setReceiptSignature(signature); setError('') }
       } catch (requestError) {
-        if (active) { setReceipt(null); setError(requestError.message) }
+        if (active) { setReceipt(null); setReceiptSignature(''); setError(requestError.message) }
       } finally {
         if (active) setLoading(false)
       }
@@ -232,11 +246,13 @@ export default function App() {
   }, [signature, canCalculate])
 
   useEffect(() => {
-    if (!receipt || !printKey) { setAnimationKey(''); return }
+    if (!currentReceipt || !printKey) { setAnimationKey(''); setAnimationStartedAt(0); return }
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       setAnimationKey('')
+      setAnimationStartedAt(0)
       return
     }
+    setAnimationStartedAt(Date.now())
     setAnimationKey(printKey)
     const finishTimer = setTimeout(() => {
       setAnimationKey((current) => current === printKey ? '' : current)
@@ -268,18 +284,13 @@ export default function App() {
   }
 
   async function shareReceipt() {
-    if (!receipt || sharing) return
+    if (!currentReceipt || sharing) return
     setSharing(true)
     setShareMessage('')
     setShareError('')
     try {
       const siteUrl = window.location.origin
-      const image = createReceiptImage({
-        item: receipt.item,
-        price: receipt.price,
-        workHours: receipt.workHours,
-        weeksDelayed: receipt.weeksDelayed,
-      }, siteUrl)
+      const image = createReceiptImage(shareableReceiptFields(currentReceipt), siteUrl)
       const file = new File([image], 'receipts-from-the-future.png', { type: 'image/png' })
       const canShareImage = typeof navigator.share === 'function' &&
         (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] }))
@@ -304,17 +315,22 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!receipt || !isPrinting || choice || !soundEnabled || !audioContextRef.current) return
-    const lineCount = receipt.status ? 14 : 13
-    const timers = Array.from({ length: lineCount }, (_, index) => setTimeout(() => {
-      playPrinterTick(audioContextRef.current)
-    }, 470 + index * 86))
-    if (receipt.status) timers.push(setTimeout(() => playStampThunk(audioContextRef.current), 1900))
+    if (!currentReceipt || !isPrinting || choice || !soundEnabled || !audioContextRef.current) return
+    const lineCount = currentReceipt.status ? 14 : 13
+    const elapsed = Date.now() - animationStartedAt
+    const timers = []
+    for (let index = 0; index < lineCount; index += 1) {
+      const soundAt = 470 + index * 86
+      if (soundAt >= elapsed) timers.push(setTimeout(() => playPrinterTick(audioContextRef.current), soundAt - elapsed))
+    }
+    if (currentReceipt.status && 1900 >= elapsed) {
+      timers.push(setTimeout(() => playStampThunk(audioContextRef.current), 1900 - elapsed))
+    }
     return () => timers.forEach(clearTimeout)
-  }, [animationKey, printKey, choice])
+  }, [animationKey, animationStartedAt, printKey, choice, soundEnabled])
 
-  const statusClass = receipt?.status?.toLowerCase()
-  return <main className={`page-shell${isPrinting ? ' future-printing' : ''}${isPrinting && receipt?.status ? ' future-stamp-impact' : ''}`}>
+  const statusClass = currentReceipt?.status?.toLowerCase()
+  return <main className={`page-shell${isPrinting ? ' future-printing' : ''}${isPrinting && currentReceipt?.status ? ' future-stamp-impact' : ''}`}>
     <header className="masthead">
       <a className="wordmark" href="#top" aria-label="Receipts From the Future home">R<span>F</span>F <i aria-hidden="true">✳</i></a>
       <span className="privacy-note"><span aria-hidden="true">●</span> No sign-up · nothing saved</span>
@@ -329,18 +345,18 @@ export default function App() {
     <div className="workspace">
       <form className="details" onSubmit={handleSubmit} noValidate>
         <div className="section-heading"><span className="step-number">01</span><h2>The thing</h2></div>
-        <Field id="item" label="What are you thinking about?" value={values.item} onChange={(v) => update('item', v)} required />
-        <Field id="price" label="Price" prefix="$" value={values.price} onChange={(v) => update('price', v)} required hint="Enter the price before any optional extras." />
+        <Field id="item" label="What do you want to buy?" type="text" value={values.item} onChange={(v) => update('item', v)} required />
+        <Field id="price" label="Price" prefix="$" min="0.01" value={values.price} onChange={(v) => update('price', v)} required hint="Enter an amount greater than $0." />
         {submitted && !canCalculate && <p className="inline-error" role="alert">{error}</p>}
 
         <div className="section-heading optional-heading"><span className="step-number">02</span><div><h2>Your context</h2><p>Every extra detail unlocks another line.</p></div></div>
-        <Field id="hourlyPay" label="Take-home pay per hour" prefix="$" value={values.hourlyPay} onChange={(v) => update('hourlyPay', v)} hint="Default is $17/hour. Change it to your take-home pay." />
+        <Field id="hourlyPay" label="Take-home pay per hour" prefix="$" min="0.01" value={values.hourlyPay} onChange={(v) => update('hourlyPay', v)} hint="Default is $17/hour. Change it to your take-home pay." />
         <div className="optional-grid">
-          <Field id="currentBalance" label="Current balance" prefix="$" value={values.currentBalance} onChange={(v) => update('currentBalance', v)} />
+          <Field id="currentBalance" label="Money you have now" prefix="$" value={values.currentBalance} onChange={(v) => update('currentBalance', v)} />
           <Field id="billsBeforePayday" label="Bills before payday" prefix="$" value={values.billsBeforePayday} onChange={(v) => update('billsBeforePayday', v)} />
         </div>
         <div className="optional-grid">
-          <Field id="savingsGoal" label="Savings goal" prefix="$" value={values.savingsGoal} onChange={(v) => update('savingsGoal', v)} />
+          <Field id="savingsGoal" label="Savings goal amount" prefix="$" value={values.savingsGoal} onChange={(v) => update('savingsGoal', v)} />
           <Field id="weeklySavings" label="Saved each week" prefix="$" value={values.weeklySavings} onChange={(v) => update('weeklySavings', v)} />
         </div>
       </form>
@@ -359,29 +375,29 @@ export default function App() {
         <div id="future-receipt" key={printKey || 'empty'} className={`receipt${isPrinting ? ' receipt-printing' : ''}${choice === 'buy' ? ' receipt-torn' : ''}${choice === 'walk' ? ' receipt-crumpled' : ''}`} aria-live="polite" aria-busy={loading || isPrinting}>
           <PrintLine index={0}><div className="receipt-top"><span className="receipt-star" aria-hidden="true">✳</span><p>THE FUTURE YOU<br />SUPPLY CO.</p><span className="receipt-star" aria-hidden="true">✳</span></div></PrintLine>
           <PrintLine index={1}><p className="receipt-date">A MOMENT BEFORE THE PURCHASE</p></PrintLine>
-          {!canCalculate ? <PrintLine index={2}><div className="empty-receipt"><span aria-hidden="true">▤</span><p>Your receipt will appear here.</p><small>Start with an item and its price.</small></div></PrintLine> : <>
+          {!canCalculate ? <PrintLine index={2}><div className="empty-receipt"><span aria-hidden="true">▤</span><p>Your receipt will appear here.</p><small>Start with an item and its price.</small></div></PrintLine> : !currentReceipt ? <PrintLine index={2}><div className="receipt-pending" role="status">{loading ? 'Calculating your receipt…' : 'Receipt not ready yet.'}{error && <p className="inline-error" role="alert">{error}</p>}</div></PrintLine> : <>
             <PrintLine index={2}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={3}><div className="receipt-item"><span>{receipt?.item || values.item}</span><strong>{receipt ? money(Number(receipt.price)) : '…'}</strong></div></PrintLine>
+            <PrintLine index={3}><div className="receipt-item"><span>{currentReceipt.item}</span><strong>{money(Number(currentReceipt.price))}</strong></div></PrintLine>
             <PrintLine index={4}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={5}><><p className="receipt-label">TIME TO EARN IT</p><p className="big-number">{receipt ? `${Number(receipt.workHours).toFixed(2)}` : '…'} <span>hours</span></p><p className="receipt-caption">at {receipt ? money(Number(receipt.hourlyPay)) : money(Number(values.hourlyPay || 17))} take-home / hour</p></></PrintLine>
+            <PrintLine index={5}><><p className="receipt-label">WORK HOURS</p><p className="big-number">{formatWorkHours(currentReceipt.workHours)} <span>hours</span></p><p className="receipt-caption">at {money(Number(currentReceipt.hourlyPay))} take-home / hour</p></></PrintLine>
             <PrintLine index={6}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={7}><p className="receipt-row"><span>After bills + this</span><strong>{receipt?.remainingAfterBillsAndPurchase != null ? money(Number(receipt.remainingAfterBillsAndPurchase)) : <span className="locked">add to unlock</span>}</strong></p></PrintLine>
-            <PrintLine index={8}><><p className="receipt-row"><span>Goal delay</span><strong>{receipt?.weeksDelayed != null ? `${receipt.weeksDelayed} ${Number(receipt.weeksDelayed) === 1 ? 'week' : 'weeks'}` : <span className="locked">add to unlock</span>}</strong></p><p className="receipt-caption">Requires a savings goal and weekly savings amount.</p></></PrintLine>
+            <PrintLine index={7}><p className="receipt-row"><span>Money left after bills + purchase</span><strong>{currentReceipt.remainingAfterBillsAndPurchase != null ? money(Number(currentReceipt.remainingAfterBillsAndPurchase)) : <span className="locked">add to unlock</span>}</strong></p></PrintLine>
+            <PrintLine index={8}><><p className="receipt-row"><span>Goal delay</span><strong>{currentReceipt.weeksDelayed != null ? `${currentReceipt.weeksDelayed} ${Number(currentReceipt.weeksDelayed) === 1 ? 'week' : 'weeks'}` : <span className="locked">{weeklySavingsIsZero ? 'weekly savings must be above $0' : 'add to unlock'}</span>}</strong></p><p className="receipt-caption">Add a savings goal and weekly savings to unlock.</p></></PrintLine>
             <PrintLine index={9}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={10}><>{receipt?.futureYouNote && <p className="future-note">{receipt.futureYouNote}</p>}{error && <p className="inline-error" role="alert">{error}</p>}</></PrintLine>
+            <PrintLine index={10}><p className="future-note">{currentReceipt.futureYouNote}</p></PrintLine>
             <PrintLine index={11}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            {receipt?.status && <PrintLine index={12}><p className={`stamp ${statusClass}`}>{receipt.status}</p></PrintLine>}
+            {currentReceipt.status && <PrintLine index={12}><p className={`stamp ${statusClass}`}>{currentReceipt.status}</p></PrintLine>}
           </>}
-          <PrintLine index={receipt?.status ? 13 : 12}><p className="receipt-foot">NO JUDGMENT. JUST A LITTLE PERSPECTIVE.</p></PrintLine>
+          {canCalculate && currentReceipt && <PrintLine index={currentReceipt.status ? 13 : 12}><p className="receipt-foot">NO JUDGMENT. JUST A LITTLE PERSPECTIVE.</p></PrintLine>}
         </div>
         {canCalculate && <div className="decision-area">
           <p className="decision-prompt">What feels right?</p>
           <div className="decision-buttons">
-            <button type="button" className="buy-button" onClick={() => choose('buy')}>Buy it</button>
-            <button type="button" className="walk-button" onClick={() => choose('walk')}>Walk away</button>
+            <button type="button" className="buy-button" disabled={!currentReceipt} onClick={() => choose('buy')}>Buy it</button>
+            <button type="button" className="walk-button" disabled={!currentReceipt} onClick={() => choose('walk')}>Walk away</button>
           </div>
           {choice && <p className="choice-message" role="status">{choice === 'buy' ? 'Receipt claimed. Hope it brings you joy.' : 'Receipt tucked away. Future You says, “Nice pause.”'}</p>}
-          {receipt && <button type="button" className="share-button" onClick={shareReceipt} disabled={sharing}>{sharing ? 'Preparing receipt…' : 'Share my receipt'}</button>}
+          {currentReceipt && <button type="button" className="share-button" onClick={shareReceipt} disabled={sharing}>{sharing ? 'Preparing receipt…' : 'Share my receipt'}</button>}
           {shareMessage && <p className="share-feedback" role="status">{shareMessage}</p>}
           {shareError && <p className="inline-error share-error" role="alert">{shareError}</p>}
           <label className="sound-toggle"><input type="checkbox" checked={soundEnabled} onChange={togglePrinterSound} /> Printer sound <span>{soundEnabled ? 'on' : 'off'}</span></label>
