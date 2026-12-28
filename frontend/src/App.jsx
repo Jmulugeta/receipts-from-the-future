@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const money = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
 const initial = { item: '', price: '', hourlyPay: '17', currentBalance: '', billsBeforePayday: '', savingsGoal: '', weeklySavings: '' }
@@ -27,6 +27,34 @@ function Field({ id, label, value, onChange, hint, required = false, prefix }) {
   </label>
 }
 
+function PrintLine({ index, children }) {
+  return <div className="print-line" style={{ '--line-index': index }}>
+    <div className="print-line-content">{children}</div>
+  </div>
+}
+
+function playPrinterTick(context) {
+  if (!context || context.state === 'closed') return
+  const length = Math.floor(context.sampleRate * 0.045)
+  const buffer = context.createBuffer(1, length, context.sampleRate)
+  const samples = buffer.getChannelData(0)
+  for (let index = 0; index < length; index += 1) samples[index] = (Math.random() * 2 - 1) * (1 - index / length)
+  const source = context.createBufferSource()
+  const filter = context.createBiquadFilter()
+  const gain = context.createGain()
+  filter.type = 'bandpass'
+  filter.frequency.value = 1150
+  filter.Q.value = 0.7
+  gain.gain.setValueAtTime(0.022, context.currentTime)
+  gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.045)
+  source.buffer = buffer
+  source.connect(filter)
+  filter.connect(gain)
+  gain.connect(context.destination)
+  source.start()
+  source.stop(context.currentTime + 0.045)
+}
+
 export default function App() {
   const [values, setValues] = useState(initial)
   const [receipt, setReceipt] = useState(null)
@@ -34,8 +62,11 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [choice, setChoice] = useState('')
   const [submitted, setSubmitted] = useState(false)
+  const [soundEnabled, setSoundEnabled] = useState(false)
+  const audioContextRef = useRef(null)
   const canCalculate = values.item.trim() !== '' && values.price !== ''
   const signature = useMemo(() => JSON.stringify(values), [values])
+  const printKey = receipt ? JSON.stringify(receipt) : ''
 
   function update(key, value) {
     setValues((previous) => ({ ...previous, [key]: value }))
@@ -68,6 +99,31 @@ export default function App() {
     if (!values.item.trim()) { setError('Add an item name to print your receipt.'); document.getElementById('item')?.focus(); return }
     if (values.price === '') { setError('Add a price to see the work hours.'); document.getElementById('price')?.focus(); return }
   }
+
+  function togglePrinterSound(event) {
+    const enabled = event.target.checked
+    setSoundEnabled(enabled)
+    if (!enabled || typeof window === 'undefined') return
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext
+    if (!AudioContextClass) return
+    if (!audioContextRef.current) audioContextRef.current = new AudioContextClass()
+    audioContextRef.current.resume().catch(() => {})
+  }
+
+  function choose(action) {
+    if (soundEnabled) playPrinterTick(audioContextRef.current)
+    setChoice(action)
+  }
+
+  useEffect(() => {
+    if (!receipt || !printKey || choice || !soundEnabled || !audioContextRef.current) return
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const lineCount = reducedMotion ? 1 : 13
+    const timers = Array.from({ length: lineCount }, (_, index) => setTimeout(() => {
+      playPrinterTick(audioContextRef.current)
+    }, index * 95))
+    return () => timers.forEach(clearTimeout)
+  }, [printKey, choice])
 
   const statusClass = receipt?.status?.toLowerCase()
   return <main className="page-shell">
@@ -102,36 +158,31 @@ export default function App() {
       </form>
 
       <section className="receipt-column" aria-label="Your purchase receipt">
-        <div className="receipt" aria-live="polite" aria-busy={loading}>
-          <div className="receipt-top"><span className="receipt-star" aria-hidden="true">✳</span><p>THE FUTURE YOU<br />SUPPLY CO.</p><span className="receipt-star" aria-hidden="true">✳</span></div>
-          <p className="receipt-date">A MOMENT BEFORE THE PURCHASE</p>
-          <div className="dashes" aria-hidden="true">--------------------------------</div>
-          {!canCalculate ? <div className="empty-receipt"><span aria-hidden="true">▤</span><p>Your receipt will appear here.</p><small>Start with an item and its price.</small></div> : <>
-            <div className="receipt-item"><span>{receipt?.item || values.item}</span><strong>{receipt ? money(Number(receipt.price)) : '…'}</strong></div>
-            <div className="dashes" aria-hidden="true">--------------------------------</div>
-            <p className="receipt-label">TIME TO EARN IT</p>
-            <p className="big-number">{receipt ? `${Number(receipt.workHours).toFixed(2)}` : '…'} <span>hours</span></p>
-            <p className="receipt-caption">at {receipt ? money(Number(receipt.hourlyPay)) : money(Number(values.hourlyPay || 17))} take-home / hour</p>
-            <div className="dashes" aria-hidden="true">--------------------------------</div>
-            <p className="receipt-row"><span>After bills + this</span><strong>{receipt?.remainingAfterBillsAndPurchase != null ? money(Number(receipt.remainingAfterBillsAndPurchase)) : <span className="locked">add to unlock</span>}</strong></p>
-            {receipt?.status && <p className={`stamp ${statusClass}`}>{receipt.status}</p>}
-            <p className="receipt-row"><span>Goal delay</span><strong>{receipt?.weeksDelayed != null ? `${receipt.weeksDelayed} ${Number(receipt.weeksDelayed) === 1 ? 'week' : 'weeks'}` : <span className="locked">add to unlock</span>}</strong></p>
-            <p className="receipt-caption">Requires a savings goal and weekly savings amount.</p>
-            <div className="dashes" aria-hidden="true">--------------------------------</div>
-            <p className="future-note">{receipt?.futureYouNote || 'Your Future You note is printing…'}</p>
-            {error && <p className="inline-error" role="alert">{error}</p>}
+        <div key={printKey || 'empty'} className={`receipt${receipt && !choice ? ' receipt-printing' : ''}${choice === 'buy' ? ' receipt-torn' : ''}${choice === 'walk' ? ' receipt-crumpled' : ''}`} aria-live="polite" aria-busy={loading}>
+          <PrintLine index={0}><div className="receipt-top"><span className="receipt-star" aria-hidden="true">✳</span><p>THE FUTURE YOU<br />SUPPLY CO.</p><span className="receipt-star" aria-hidden="true">✳</span></div></PrintLine>
+          <PrintLine index={1}><p className="receipt-date">A MOMENT BEFORE THE PURCHASE</p></PrintLine>
+          {!canCalculate ? <PrintLine index={2}><div className="empty-receipt"><span aria-hidden="true">▤</span><p>Your receipt will appear here.</p><small>Start with an item and its price.</small></div></PrintLine> : <>
+            <PrintLine index={2}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
+            <PrintLine index={3}><div className="receipt-item"><span>{receipt?.item || values.item}</span><strong>{receipt ? money(Number(receipt.price)) : '…'}</strong></div></PrintLine>
+            <PrintLine index={4}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
+            <PrintLine index={5}><><p className="receipt-label">TIME TO EARN IT</p><p className="big-number">{receipt ? `${Number(receipt.workHours).toFixed(2)}` : '…'} <span>hours</span></p><p className="receipt-caption">at {receipt ? money(Number(receipt.hourlyPay)) : money(Number(values.hourlyPay || 17))} take-home / hour</p></></PrintLine>
+            <PrintLine index={6}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
+            <PrintLine index={7}><><p className="receipt-row"><span>After bills + this</span><strong>{receipt?.remainingAfterBillsAndPurchase != null ? money(Number(receipt.remainingAfterBillsAndPurchase)) : <span className="locked">add to unlock</span>}</strong></p>{receipt?.status && <p className={`stamp ${statusClass}`}>{receipt.status}</p>}</></PrintLine>
+            <PrintLine index={8}><><p className="receipt-row"><span>Goal delay</span><strong>{receipt?.weeksDelayed != null ? `${receipt.weeksDelayed} ${Number(receipt.weeksDelayed) === 1 ? 'week' : 'weeks'}` : <span className="locked">add to unlock</span>}</strong></p><p className="receipt-caption">Requires a savings goal and weekly savings amount.</p></></PrintLine>
+            <PrintLine index={9}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
+            <PrintLine index={10}><>{receipt?.futureYouNote && <p className="future-note">{receipt.futureYouNote}</p>}{error && <p className="inline-error" role="alert">{error}</p>}</></PrintLine>
+            <PrintLine index={11}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
           </>}
-          <div className="dashes" aria-hidden="true">--------------------------------</div>
-          <p className="receipt-foot">NO JUDGMENT. JUST A LITTLE PERSPECTIVE.</p>
+          <PrintLine index={12}><p className="receipt-foot">NO JUDGMENT. JUST A LITTLE PERSPECTIVE.</p></PrintLine>
         </div>
         {canCalculate && <div className="decision-area">
           <p className="decision-prompt">What feels right?</p>
           <div className="decision-buttons">
-            <button type="button" className="buy-button" onClick={() => setChoice('buy')}>Buy it</button>
-            <button type="button" className="walk-button" onClick={() => setChoice('walk')}>Walk away</button>
+            <button type="button" className="buy-button" onClick={() => choose('buy')}>Buy it</button>
+            <button type="button" className="walk-button" onClick={() => choose('walk')}>Walk away</button>
           </div>
           {choice && <p className="choice-message" role="status">{choice === 'buy' ? 'Receipt claimed. Hope it brings you joy.' : 'Receipt tucked away. Future You says, “Nice pause.”'}</p>}
-          <p className="sound-note">Printer sound: off by default</p>
+          <label className="sound-toggle"><input type="checkbox" checked={soundEnabled} onChange={togglePrinterSound} /> Printer sound <span>{soundEnabled ? 'on' : 'off'}</span></label>
         </div>}
       </section>
     </div>
