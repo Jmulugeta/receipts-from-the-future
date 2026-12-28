@@ -70,6 +70,117 @@ function playStampThunk(context) {
   oscillator.stop(context.currentTime + 0.12)
 }
 
+function wrapCanvasText(context, text, maxWidth) {
+  const words = String(text).split(/\s+/u)
+  const lines = []
+  let line = ''
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word
+    if (line && context.measureText(candidate).width > maxWidth) {
+      lines.push(line)
+      line = word
+    } else {
+      line = candidate
+    }
+  }
+  if (line) lines.push(line)
+  return lines
+}
+
+function createReceiptImage({ item, price, workHours, weeksDelayed }, siteUrl) {
+  const width = 720
+  const padding = 54
+  const contentWidth = width - padding * 2
+  const measureCanvas = document.createElement('canvas')
+  const measure = measureCanvas.getContext('2d')
+  if (!measure) throw new Error('Receipt image could not be created.')
+  measure.font = '600 27px Georgia, serif'
+  const itemLines = wrapCanvasText(measure, item, contentWidth)
+  measure.font = '500 17px monospace'
+  const siteLines = wrapCanvasText(measure, siteUrl, contentWidth)
+  const hasDelay = weeksDelayed != null
+  const height = 530 + Math.max(0, itemLines.length - 1) * 36 + (hasDelay ? 64 : 0) + Math.max(0, siteLines.length - 1) * 24
+
+  const canvas = document.createElement('canvas')
+  const scale = 2
+  canvas.width = width * scale
+  canvas.height = height * scale
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Receipt image could not be created.')
+  context.scale(scale, scale)
+  context.fillStyle = '#fffdf7'
+  context.fillRect(0, 0, width, height)
+  context.fillStyle = '#c25432'
+  context.fillRect(padding, 37, 10, 10)
+  context.fillStyle = '#27302b'
+  context.font = '500 15px monospace'
+  context.fillText('RECEIPT FROM THE FUTURE', padding + 22, 48)
+
+  const divider = (y) => {
+    context.save()
+    context.strokeStyle = '#b8b4a7'
+    context.lineWidth = 1
+    context.setLineDash([5, 7])
+    context.beginPath()
+    context.moveTo(padding, y)
+    context.lineTo(width - padding, y)
+    context.stroke()
+    context.restore()
+  }
+  const label = (text, y) => {
+    context.fillStyle = '#59675e'
+    context.font = '500 13px monospace'
+    context.fillText(text, padding, y)
+  }
+  const value = (lines, y, font, color = '#1e513d', lineHeight = 36) => {
+    context.fillStyle = color
+    context.font = font
+    lines.forEach((line, index) => context.fillText(line, padding, y + index * lineHeight, contentWidth))
+  }
+
+  divider(77)
+  let y = 120
+  label('ITEM', y)
+  y += 41
+  value(itemLines, y, '600 27px Georgia, serif', '#27302b', 36)
+  y += itemLines.length * 36 + 24
+  label('PRICE', y)
+  y += 43
+  value([new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(price))], y, '600 37px Georgia, serif')
+  y += 76
+  label('WORK TIME', y)
+  y += 43
+  value([`${Number(workHours).toFixed(2)} hours`], y, '600 34px Georgia, serif')
+  y += 73
+  if (hasDelay) {
+    label('GOAL DELAY', y)
+    y += 37
+    value([`${weeksDelayed} ${Number(weeksDelayed) === 1 ? 'week' : 'weeks'}`], y, '600 27px Georgia, serif')
+    y += 60
+  }
+  divider(y)
+  y += 36
+  context.fillStyle = '#1e513d'
+  context.font = '500 17px monospace'
+  siteLines.forEach((line, index) => context.fillText(line, padding, y + index * 24, contentWidth))
+
+  const dataUrl = canvas.toDataURL('image/png')
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+  const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+  return new Blob([bytes], { type: 'image/png' })
+}
+
+function downloadReceiptImage(blob) {
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = 'receipts-from-the-future.png'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+}
+
 export default function App() {
   const [values, setValues] = useState(initial)
   const [receipt, setReceipt] = useState(null)
@@ -79,6 +190,9 @@ export default function App() {
   const [submitted, setSubmitted] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(false)
   const [animationKey, setAnimationKey] = useState('')
+  const [sharing, setSharing] = useState(false)
+  const [shareMessage, setShareMessage] = useState('')
+  const [shareError, setShareError] = useState('')
   const audioContextRef = useRef(null)
   const canCalculate = values.item.trim() !== '' && values.price !== ''
   const signature = useMemo(() => JSON.stringify(values), [values])
@@ -151,6 +265,42 @@ export default function App() {
     if (soundEnabled) playPrinterTick(audioContextRef.current)
     setChoice(action)
     setAnimationKey('')
+  }
+
+  async function shareReceipt() {
+    if (!receipt || sharing) return
+    setSharing(true)
+    setShareMessage('')
+    setShareError('')
+    try {
+      const siteUrl = window.location.origin
+      const image = createReceiptImage({
+        item: receipt.item,
+        price: receipt.price,
+        workHours: receipt.workHours,
+        weeksDelayed: receipt.weeksDelayed,
+      }, siteUrl)
+      const file = new File([image], 'receipts-from-the-future.png', { type: 'image/png' })
+      const canShareImage = typeof navigator.share === 'function' &&
+        (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] }))
+
+      if (canShareImage) {
+        try {
+          await navigator.share({ title: 'My receipt from the future', text: 'Should I buy this?', url: siteUrl, files: [file] })
+        } catch (shareFailure) {
+          if (shareFailure?.name === 'AbortError') return
+          downloadReceiptImage(image)
+          setShareMessage('Your receipt image was downloaded.')
+        }
+      } else {
+        downloadReceiptImage(image)
+        setShareMessage('Your receipt image was downloaded.')
+      }
+    } catch {
+      setShareError('Could not create the receipt image. Please try again.')
+    } finally {
+      setSharing(false)
+    }
   }
 
   useEffect(() => {
@@ -231,6 +381,9 @@ export default function App() {
             <button type="button" className="walk-button" onClick={() => choose('walk')}>Walk away</button>
           </div>
           {choice && <p className="choice-message" role="status">{choice === 'buy' ? 'Receipt claimed. Hope it brings you joy.' : 'Receipt tucked away. Future You says, “Nice pause.”'}</p>}
+          {receipt && <button type="button" className="share-button" onClick={shareReceipt} disabled={sharing}>{sharing ? 'Preparing receipt…' : 'Share my receipt'}</button>}
+          {shareMessage && <p className="share-feedback" role="status">{shareMessage}</p>}
+          {shareError && <p className="inline-error share-error" role="alert">{shareError}</p>}
           <label className="sound-toggle"><input type="checkbox" checked={soundEnabled} onChange={togglePrinterSound} /> Printer sound <span>{soundEnabled ? 'on' : 'off'}</span></label>
         </div>}
       </section>

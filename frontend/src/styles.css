@@ -51,6 +51,11 @@ h1 { font:700 clamp(36px,6vw,62px)/1.02 'Playfair Display',serif; letter-spacing
 .sound-toggle input { width:15px; height:15px; accent-color:#1e513d; margin:0; }
 .sound-toggle span { font:500 9px 'DM Mono',monospace; text-transform:uppercase; color:#72552a; }
 .sound-toggle:has(input:checked) span { color:#1e513d; }
+.share-button { display:block; width:100%; min-height:42px; margin-top:12px; padding:9px 13px; border:1px solid #1e513d; border-radius:5px; background:#f5f2e9; color:#1e513d; font-size:13px; font-weight:700; cursor:pointer; }
+.share-button:hover:not(:disabled) { background:#e8eee5; }
+.share-button:disabled { opacity:.65; cursor:wait; }
+.share-feedback { margin:9px 0 0; color:#365c47; font-size:11px; }
+.share-error { margin:9px 0 0; text-align:left; }
 
 @media (prefers-reduced-motion: reduce) {
   .receipt-printing .print-line { animation:none !important; animation-delay:0ms !important; grid-template-rows:1fr !important; }
