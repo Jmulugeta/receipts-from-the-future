@@ -1,0 +1,62 @@
+package com.receiptsfromthefuture;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+/** Pure calculation rules. No I/O, persistence, or logging. */
+public class ReceiptCalculator {
+    private static final BigDecimal DEFAULT_PAY = new BigDecimal("17.00");
+    private static final BigDecimal TIGHT_THRESHOLD = new BigDecimal("50.00");
+    private static final BigDecimal ZERO = BigDecimal.ZERO;
+
+    public ReceiptResult calculate(ReceiptRequest request) {
+        validate(request);
+        BigDecimal pay = request.hourlyPay() == null ? DEFAULT_PAY : request.hourlyPay();
+        BigDecimal hours = request.price().divide(pay, 2, RoundingMode.HALF_UP);
+
+        BigDecimal remaining = null;
+        String status = null;
+        if (request.currentBalance() != null && request.billsBeforePayday() != null) {
+            remaining = request.currentBalance()
+                    .subtract(request.billsBeforePayday())
+                    .subtract(request.price())
+                    .setScale(2, RoundingMode.HALF_UP);
+            status = remaining.signum() < 0 ? "OVERDRAWN"
+                    : remaining.compareTo(TIGHT_THRESHOLD) < 0 ? "TIGHT" : "SAFE";
+        }
+
+        BigDecimal weeksDelayed = null;
+        if (request.savingsGoal() != null && request.weeklySavings() != null) {
+            if (request.weeklySavings().signum() == 0) {
+                weeksDelayed = request.price().signum() == 0 ? ZERO : null;
+            } else {
+                weeksDelayed = request.price().divide(request.weeklySavings(), 0, RoundingMode.CEILING);
+            }
+        }
+
+        return new ReceiptResult(request.item().trim(), request.price(), pay, hours,
+                remaining, status, request.savingsGoal(), weeksDelayed, noteFor(hours, status, weeksDelayed));
+    }
+
+    private String noteFor(BigDecimal hours, String status, BigDecimal weeksDelayed) {
+        if ("OVERDRAWN".equals(status)) return "Future You says: your balance is doing a dramatic faint. Maybe pause this one.";
+        if ("TIGHT".equals(status)) return "Future You says: it fits, but your wallet may request a quiet weekend.";
+        if (weeksDelayed != null && weeksDelayed.compareTo(BigDecimal.ZERO) > 0)
+            return "Future You says: that goal just moved a little farther down the calendar.";
+        if (hours.compareTo(new BigDecimal("8")) >= 0) return "Future You says: that’s a whole shift and then some. Bring snacks.";
+        return "Future You says: thanks for checking in before checkout.";
+    }
+
+    private void validate(ReceiptRequest request) {
+        if (request == null) throw new IllegalArgumentException("Enter an item and price.");
+        if (request.item() == null || request.item().isBlank()) throw new IllegalArgumentException("Enter an item name.");
+        if (request.item().trim().length() > 80) throw new IllegalArgumentException("Keep the item name to 80 characters or fewer.");
+        if (request.price() == null) throw new IllegalArgumentException("Enter a price.");
+        if (request.price().signum() < 0) throw new IllegalArgumentException("Price must be zero or more.");
+        if (request.hourlyPay() != null && request.hourlyPay().signum() <= 0) throw new IllegalArgumentException("Hourly pay must be greater than zero.");
+        if (request.currentBalance() != null && request.currentBalance().signum() < 0) throw new IllegalArgumentException("Current balance must be zero or more.");
+        if (request.billsBeforePayday() != null && request.billsBeforePayday().signum() < 0) throw new IllegalArgumentException("Bills before payday must be zero or more.");
+        if (request.savingsGoal() != null && request.savingsGoal().signum() < 0) throw new IllegalArgumentException("Savings goal must be zero or more.");
+        if (request.weeklySavings() != null && request.weeklySavings().signum() < 0) throw new IllegalArgumentException("Weekly savings must be zero or more.");
+    }
+}
