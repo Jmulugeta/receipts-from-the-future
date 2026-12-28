@@ -5,35 +5,36 @@ A mobile-first purchase reflection tool for students. It calculates work time an
 ## Requirements
 
 - Java 17 or newer
-- Maven 3.9+
 - Node.js 20.19+ or 22.12+
 
 ## Run the backend
 
-```sh
-cd backend
-mvn spring-boot:run
+From the repository root in Windows PowerShell:
+
+```powershell
+Set-Location .\backend
+.\mvnw.cmd spring-boot:run
 ```
 
-The API listens on `http://localhost:8080`.
+The Maven Wrapper downloads Maven 3.10.3 on its first run. Java and an internet connection are needed; you do not need to install Maven separately. The API listens on `http://localhost:8080`.
 
 ## Run the frontend
 
-In a second terminal:
+In a second PowerShell window, from the repository root:
 
-```sh
-cd frontend
-npm install
-npm run dev
+```powershell
+Set-Location .\frontend
+npm.cmd install
+npm.cmd run dev
 ```
 
 Open the local URL Vite prints. Vite proxies `/api` requests to the backend on port 8080.
 
 ## Run backend tests
 
-```sh
-cd backend
-mvn test
+```powershell
+Set-Location .\backend
+.\mvnw.cmd test
 ```
 
 Financial inputs are held in browser memory only. The backend does not persist them or log request bodies.
