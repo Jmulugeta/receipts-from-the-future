@@ -427,7 +427,7 @@ export default function App() {
   const statusClass = currentReceipt?.status?.toLowerCase()
   return <main className={`page-shell${isPrinting ? ' future-printing' : ''}${isPrinting && currentReceipt?.status ? ' future-stamp-impact' : ''}`}>
     <header className="masthead">
-      <a className="wordmark" href="#top" aria-label="Receipts From the Future home">R<span>F</span>F <i aria-hidden="true">✳</i></a>
+      <a className="wordmark" href="#top" aria-label="Receipts From the Future home">R<span>F</span>F <i aria-hidden="true">◆</i></a>
       <span className="privacy-note"><span aria-hidden="true">●</span> No sign-up · nothing saved</span>
     </header>
 
@@ -444,19 +444,25 @@ export default function App() {
         <Field id="price" label="Price" prefix="$" min="0.01" value={values.price} onChange={(v) => update('price', v)} required hint="Enter an amount greater than $0." />
         {submitted && !canCalculate && <p className="inline-error" role="alert">{error}</p>}
 
-        <div className="section-heading optional-heading"><span className="step-number">02</span><div><h2>Your context</h2><p>Every extra detail unlocks another line.</p></div></div>
-        <Field id="hourlyPay" label="Take-home pay per hour" prefix="$" min="0.01" value={values.hourlyPay} onChange={(v) => update('hourlyPay', v)} hint="Default is $17/hour. Change it to your take-home pay." />
-        <div className="optional-grid">
-          <Field id="currentBalance" label="Money you have now" prefix="$" value={values.currentBalance} onChange={(v) => update('currentBalance', v)} />
-          <Field id="billsBeforePayday" label="Bills before payday" prefix="$" value={values.billsBeforePayday} onChange={(v) => update('billsBeforePayday', v)} />
-        </div>
-        <div className="optional-grid">
-          <Field id="savingsGoal" label="Savings goal amount" prefix="$" value={values.savingsGoal} onChange={(v) => update('savingsGoal', v)} />
-          <Field id="weeklySavings" label="Saved each week" prefix="$" value={values.weeklySavings} onChange={(v) => update('weeklySavings', v)} />
-        </div>
+        <button className="print-submit" type="submit">Print receipt <span aria-hidden="true">↘</span></button>
+        <details className="optional-details">
+          <summary><span className="step-number">02</span><span><strong>Unlock the full receipt</strong><small>Pay, bills, balance, and a savings goal</small></span><span className="disclosure-mark" aria-hidden="true">+</span></summary>
+          <div className="optional-content">
+            <Field id="hourlyPay" label="Take-home pay per hour" prefix="$" min="0.01" value={values.hourlyPay} onChange={(v) => update('hourlyPay', v)} hint="Default is $17/hour. Change it to your take-home pay." />
+            <div className="optional-grid">
+              <Field id="currentBalance" label="Money you have now" prefix="$" value={values.currentBalance} onChange={(v) => update('currentBalance', v)} />
+              <Field id="billsBeforePayday" label="Bills before payday" prefix="$" value={values.billsBeforePayday} onChange={(v) => update('billsBeforePayday', v)} />
+            </div>
+            <div className="optional-grid">
+              <Field id="savingsGoal" label="Savings goal amount" prefix="$" value={values.savingsGoal} onChange={(v) => update('savingsGoal', v)} />
+              <Field id="weeklySavings" label="Saved each week" prefix="$" value={values.weeklySavings} onChange={(v) => update('weeklySavings', v)} />
+            </div>
+          </div>
+        </details>
       </form>
 
       <section className="receipt-column" aria-label="Your purchase receipt">
+        <div className="printer-hardware">
         <div className="printer-console" aria-hidden="true">
           <span className="printer-console-label">DESTINATION DATE · +30 DAYS</span>
           <span className="date-window"><span className="date-wheel">
@@ -466,10 +472,14 @@ export default function App() {
           <span className="printer-ready-light" />
         </div>
         <div className={`printer-slot${isPrinting ? ' printer-slot-open' : ''}`} aria-hidden="true"><span /></div>
-        {isPrinting && <button type="button" className="skip-print" aria-label="Skip receipt animation" aria-controls="future-receipt" onClick={() => setAnimationKey('')}>Skip</button>}
+        <div className="printer-controls">
+          {isPrinting && <button type="button" className="skip-print" aria-label="Skip receipt animation" aria-controls="future-receipt" onClick={() => setAnimationKey('')}>Skip print</button>}
+          <label className="sound-toggle"><input type="checkbox" checked={soundEnabled} onChange={togglePrinterSound} /> Printer sound <span>{soundEnabled ? 'on' : 'off'}</span></label>
+        </div>
+        </div>
         <div id="future-receipt" key={printKey || 'empty'} className={`receipt${isPrinting ? ' receipt-printing' : ''}${choice === 'buy' ? ' receipt-torn' : ''}${choice === 'walk' ? ' receipt-crumpled' : ''}`} aria-live="polite" aria-busy={loading || isPrinting}>
-          <PrintLine index={0}><div className="receipt-top"><span className="receipt-star" aria-hidden="true">✳</span><p>THE FUTURE YOU<br />SUPPLY CO.</p><span className="receipt-star" aria-hidden="true">✳</span></div></PrintLine>
-          <PrintLine index={1}><p className="receipt-date">A MOMENT BEFORE THE PURCHASE</p></PrintLine>
+          <PrintLine index={0}><div className="receipt-top"><span className="receipt-star" aria-hidden="true">◆</span><p>RECEIPT FROM<br />+30 DAYS</p><span className="receipt-star" aria-hidden="true">◆</span></div></PrintLine>
+          <PrintLine index={1}><p className="receipt-date">FUTURE YOU SUPPLY CO. <span>·</span> No. 003017</p></PrintLine>
           {!canCalculate ? <PrintLine index={2}><div className="empty-receipt"><span aria-hidden="true">▤</span><p>Your receipt will appear here.</p><small>Start with an item and its price.</small></div></PrintLine> : !currentReceipt ? <PrintLine index={2}><div className="receipt-pending" role="status">{loading ? 'Calculating your receipt…' : 'Receipt not ready yet.'}{error && <p className="inline-error" role="alert">{error}</p>}</div></PrintLine> : <>
             <PrintLine index={2}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
             <PrintLine index={3}><div className="receipt-item"><span>{currentReceipt.item}</span><strong>{money(Number(currentReceipt.price))}</strong></div></PrintLine>
@@ -495,7 +505,6 @@ export default function App() {
           {currentReceipt && <button type="button" className="share-button" onClick={shareReceipt} disabled={sharing}>{sharing ? 'Preparing receipt…' : 'Share my receipt'}</button>}
           {shareMessage && <p className="share-feedback" role="status">{shareMessage}</p>}
           {shareError && <p className="inline-error share-error" role="alert">{shareError}</p>}
-          <label className="sound-toggle"><input type="checkbox" checked={soundEnabled} onChange={togglePrinterSound} /> Printer sound <span>{soundEnabled ? 'on' : 'off'}</span></label>
         </div>}
         {currentReceipt && !isPrinting && <>
           <div className="feature-control">
