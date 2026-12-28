@@ -1,11 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatWorkHours, receiptForSignature, shareableReceiptFields } from './receiptState.js'
+import { formatWorkHours, receiptForSignature, shareableReceiptFields, tradeOffLabel } from './receiptState.js'
 
 test('an old receipt is hidden as soon as any input signature changes', () => {
   const oldReceipt = { item: 'Textbook', price: 40 }
   assert.equal(receiptForSignature(oldReceipt, 'old inputs', 'new inputs'), null)
   assert.equal(receiptForSignature(oldReceipt, 'same inputs', 'same inputs'), oldReceipt)
+})
+
+test('trade-off counts are hidden until they match the current receipt inputs', () => {
+  const oldCounts = [{ id: 'comparison-1', count: 28 }]
+  assert.equal(receiptForSignature(oldCounts, 'old purchase', 'new purchase'), null)
+  assert.equal(receiptForSignature(oldCounts, 'same purchase', 'same purchase'), oldCounts)
 })
 
 test('work hours display to one decimal place', () => {
@@ -20,4 +26,10 @@ test('share image receives only the approved receipt fields', () => {
     remainingAfterBillsAndPurchase: 0, savingsGoal: 1000, status: 'TIGHT',
   })
   assert.deepEqual(fields, { item: 'Textbook', price: 200, workHours: 11.764706, weeksDelayed: 8 })
+})
+
+test('trade-off labels read naturally for zero, one, and many', () => {
+  assert.equal(tradeOffLabel(28, 'boba run'), '28 boba runs')
+  assert.equal(tradeOffLabel(1, 'movie ticket'), '1 movie ticket')
+  assert.equal(tradeOffLabel(0, 'burrito bowl'), 'Not even 1')
 })

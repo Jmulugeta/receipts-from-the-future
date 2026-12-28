@@ -150,3 +150,42 @@ h1 { font:700 clamp(36px,6vw,62px)/1.02 'Playfair Display',serif; letter-spacing
 .decision-buttons button:disabled:hover { filter:none; }
 .receipt-pending { min-height:124px; display:grid; align-content:center; gap:12px; padding:18px 3px; color:#405347; text-align:center; font:500 13px 'DM Sans',sans-serif; }
 @media (max-width:380px) { .optional-grid { grid-template-columns:1fr; gap:0; }.printer-console { gap:8px; }.printer-console-label { font-size:7px; }.receipt { padding-left:20px; padding-right:20px; } }
+
+.feature-control { margin:18px 0 0; }
+.futures-button,.add-comparison { min-height:42px; padding:9px 14px; border:1px solid #1e513d; border-radius:5px; background:#1e513d; color:#fff; font-size:13px; font-weight:700; cursor:pointer; }
+.futures-button { width:100%; }
+.futures-button:hover,.add-comparison:hover { background:#173e30; }
+.future-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:14px 0 28px; text-align:left; }
+.future-card { min-width:0; padding:16px 14px; border:1px solid #c8cfc4; border-radius:7px; background:#fffdf7; }
+.future-bought { border-top:3px solid #bb5638; }
+.future-walked { border-top:3px solid #287050; }
+.future-card-kicker,.section-eyebrow { margin:0 0 7px; color:#5a675e; font:500 9px 'DM Mono',monospace; letter-spacing:.8px; }
+.future-card h2 { margin:0 0 11px; color:#26372e; font:600 17px 'Playfair Display',serif; }
+.future-item { min-height:32px; margin:0 0 12px; color:#536158; font-size:11px; overflow-wrap:anywhere; }
+.future-detail { display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin:9px 0 0; color:#435249; font-size:10px; }
+.future-detail span { min-width:0; }
+.future-detail strong { flex:none; color:#1d392a; text-align:right; }
+.tradeoff-section { margin:2px 0 4px; padding:20px 16px; border:1px solid #d0cabc; border-radius:8px; background:#f8f5ed; text-align:left; }
+.tradeoff-intro { margin-bottom:15px; }
+.tradeoff-intro h2 { margin:0; color:#26372e; font:600 20px 'Playfair Display',serif; }
+.tradeoff-intro > p:last-child { margin:6px 0 0; color:#536158; font-size:11px; line-height:1.45; }
+.comparison-card { margin:12px 0; padding:12px; border:1px solid #d6d2c7; border-radius:6px; background:#fffdf7; }
+.comparison-card-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:9px; color:#5c675f; font:500 9px 'DM Mono',monospace; letter-spacing:.6px; }
+.remove-comparison { min-height:30px; padding:4px 8px; border:1px solid #9a5545; border-radius:4px; background:transparent; color:#7d382e; font-size:10px; font-weight:600; cursor:pointer; }
+.comparison-inputs { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.9fr); gap:10px; }
+.comparison-field { display:block; min-width:0; color:#293a32; font-size:11px; font-weight:600; }
+.comparison-field > input,.comparison-price input { display:block; width:100%; height:40px; margin-top:5px; padding:0 10px; border:1px solid #b9c0b8; border-radius:4px; background:#fff; color:#18251f; font-size:14px; }
+.comparison-price { position:relative; display:block; }
+.comparison-price > span { position:absolute; top:16px; left:10px; z-index:1; color:#59675e; font-weight:500; }
+.comparison-price input { padding-left:25px; }
+.comparison-price input[type=number] { appearance:textfield; -moz-appearance:textfield; }
+.comparison-price input[type=number]::-webkit-inner-spin-button,.comparison-price input[type=number]::-webkit-outer-spin-button { appearance:none; -webkit-appearance:none; margin:0; }
+.comparison-suggestions { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+.comparison-suggestions button { min-height:29px; padding:4px 8px; border:1px solid #b7c5b9; border-radius:999px; background:#edf2eb; color:#294535; font-size:10px; cursor:pointer; }
+.comparison-suggestions button:hover { background:#dfe9de; }
+.comparison-hint,.comparison-progress { margin:8px 0 0; color:#59675e; font-size:10px; }
+.comparison-result { margin:12px 0 0; padding:10px; border-left:3px solid #c25432; background:#f2eee4; color:#203c2d; font-size:13px; overflow-wrap:anywhere; }
+.comparison-progress { padding:4px 0; }
+.add-comparison { width:100%; margin-top:4px; }
+@media (max-width:700px) { .future-pair { grid-template-columns:1fr; gap:9px; }.future-card { padding:15px; }.future-item { min-height:0; } }
+@media (max-width:380px) { .tradeoff-section { padding:17px 12px; }.comparison-inputs { grid-template-columns:1fr; gap:9px; } }

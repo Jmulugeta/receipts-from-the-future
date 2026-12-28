@@ -8,6 +8,7 @@ public record ReceiptResult(
         BigDecimal hourlyPay,
         BigDecimal workHours,
         BigDecimal remainingAfterBillsAndPurchase,
+        BigDecimal remainingIfWalkedAway,
         String status,
         BigDecimal savingsGoal,
         BigDecimal weeksDelayed,

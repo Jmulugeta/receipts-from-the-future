@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { formatWorkHours, receiptForSignature, shareableReceiptFields } from './receiptState.js'
+import { formatWorkHours, receiptForSignature, shareableReceiptFields, tradeOffLabel } from './receiptState.js'
 
 const money = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
 const initial = { item: '', price: '', hourlyPay: '17', currentBalance: '', billsBeforePayday: '', savingsGoal: '', weeklySavings: '' }
@@ -20,6 +20,21 @@ async function getReceipt(values) {
   }
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(result.error || 'Could not calculate this receipt. Check the amounts and try again.')
+  return result
+}
+
+async function getTradeOffs(purchasePrice, comparisons) {
+  let response
+  try {
+    response = await fetch('/api/receipt/tradeoffs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ purchasePrice, comparisons }),
+    })
+  } catch {
+    throw new Error("Can't reach the trade-off machine. Check your connection and try again.")
+  }
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Could not compare those prices. Check the amounts and try again.')
   return result
 }
 
@@ -194,6 +209,12 @@ export default function App() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [choice, setChoice] = useState('')
+  const [showBothFutures, setShowBothFutures] = useState(false)
+  const [comparisons, setComparisons] = useState([])
+  const [comparisonResults, setComparisonResults] = useState(null)
+  const [comparisonResultSignature, setComparisonResultSignature] = useState('')
+  const [comparisonLoading, setComparisonLoading] = useState(false)
+  const [comparisonError, setComparisonError] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(false)
   const [animationKey, setAnimationKey] = useState('')
@@ -202,10 +223,13 @@ export default function App() {
   const [shareMessage, setShareMessage] = useState('')
   const [shareError, setShareError] = useState('')
   const audioContextRef = useRef(null)
+  const comparisonIdRef = useRef(0)
   const canCalculate = values.item.trim() !== '' && values.price !== ''
   const signature = useMemo(() => JSON.stringify(values), [values])
   const currentReceipt = receiptForSignature(receipt, receiptSignature, signature)
   const printKey = currentReceipt ? JSON.stringify(currentReceipt) : ''
+  const comparisonSignature = JSON.stringify({ input: signature, price: currentReceipt?.price ?? null, comparisons })
+  const currentComparisonResults = receiptForSignature(comparisonResults, comparisonResultSignature, comparisonSignature)
   const printerDates = useMemo(() => {
     const today = new Date()
     const future = new Date(today)
@@ -219,11 +243,13 @@ export default function App() {
   function update(key, value) {
     setValues((previous) => ({ ...previous, [key]: value }))
     setChoice('')
+    setShowBothFutures(false)
     setError('')
     setLoading(true)
     setAnimationKey('')
     setShareMessage('')
     setShareError('')
+    setComparisonError('')
   }
 
   useEffect(() => {
@@ -244,6 +270,52 @@ export default function App() {
   // signature captures every ephemeral field; no values are persisted.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, canCalculate])
+
+  useEffect(() => {
+    if (!currentReceipt || comparisons.length === 0) {
+      setComparisonResults(null)
+      setComparisonResultSignature('')
+      setComparisonLoading(false)
+      setComparisonError('')
+      return
+    }
+    const readyComparisons = comparisons.filter((comparison) =>
+      comparison.name.trim() !== '' && comparison.price !== '' && Number(comparison.price) > 0,
+    )
+    if (readyComparisons.length === 0) {
+      setComparisonResults([])
+      setComparisonResultSignature(comparisonSignature)
+      setComparisonLoading(false)
+      setComparisonError('')
+      return
+    }
+
+    let active = true
+    setComparisonLoading(true)
+    const timer = setTimeout(async () => {
+      try {
+        const result = await getTradeOffs(currentReceipt.price, readyComparisons.map(({ id, name, price }) => ({
+          id, name: name.trim(), price,
+        })))
+        if (active) {
+          setComparisonResults(result)
+          setComparisonResultSignature(comparisonSignature)
+          setComparisonError('')
+        }
+      } catch (requestError) {
+        if (active) {
+          setComparisonResults(null)
+          setComparisonResultSignature('')
+          setComparisonError(requestError.message)
+        }
+      } finally {
+        if (active) setComparisonLoading(false)
+      }
+    }, 180)
+    return () => { active = false; clearTimeout(timer) }
+  // comparisonSignature includes the current receipt inputs and every comparison row.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comparisonSignature])
 
   useEffect(() => {
     if (!currentReceipt || !printKey) { setAnimationKey(''); setAnimationStartedAt(0); return }
@@ -281,6 +353,29 @@ export default function App() {
     if (soundEnabled) playPrinterTick(audioContextRef.current)
     setChoice(action)
     setAnimationKey('')
+  }
+
+  function addComparison() {
+    if (comparisons.length >= 3) return
+    comparisonIdRef.current += 1
+    const id = `comparison-${comparisonIdRef.current}`
+    setComparisons((previous) => [...previous, { id, name: '', price: '' }])
+    setComparisonError('')
+    setComparisonLoading(true)
+  }
+
+  function updateComparison(id, patch) {
+    setComparisons((previous) => previous.map((comparison) =>
+      comparison.id === id ? { ...comparison, ...patch } : comparison,
+    ))
+    setComparisonError('')
+    setComparisonLoading(true)
+  }
+
+  function removeComparison(id) {
+    setComparisons((previous) => previous.filter((comparison) => comparison.id !== id))
+    setComparisonError('')
+    setComparisonLoading(true)
   }
 
   async function shareReceipt() {
@@ -402,6 +497,64 @@ export default function App() {
           {shareError && <p className="inline-error share-error" role="alert">{shareError}</p>}
           <label className="sound-toggle"><input type="checkbox" checked={soundEnabled} onChange={togglePrinterSound} /> Printer sound <span>{soundEnabled ? 'on' : 'off'}</span></label>
         </div>}
+        {currentReceipt && !isPrinting && <>
+          <div className="feature-control">
+            <button type="button" className="futures-button" aria-expanded={showBothFutures} onClick={() => setShowBothFutures((visible) => !visible)}>
+              {showBothFutures ? 'Hide both futures' : 'Show both futures'}
+            </button>
+          </div>
+          {showBothFutures && <section className="future-pair" aria-label="Two possible futures">
+            <article className="future-card future-bought">
+              <p className="future-card-kicker">FUTURE A</p>
+              <h2>You bought it</h2>
+              <p className="future-item">{currentReceipt.item} · {money(Number(currentReceipt.price))}</p>
+              {currentReceipt.remainingAfterBillsAndPurchase != null && <p className="future-detail"><span>Money left after bills + purchase</span><strong>{money(Number(currentReceipt.remainingAfterBillsAndPurchase))}</strong></p>}
+              {currentReceipt.weeksDelayed != null && <p className="future-detail"><span>Goal delay</span><strong>{currentReceipt.weeksDelayed} {Number(currentReceipt.weeksDelayed) === 1 ? 'week' : 'weeks'}</strong></p>}
+            </article>
+            <article className="future-card future-walked">
+              <p className="future-card-kicker">FUTURE B</p>
+              <h2>You walked away</h2>
+              <p className="future-item">{currentReceipt.item} · not purchased</p>
+              {currentReceipt.remainingIfWalkedAway != null && <p className="future-detail"><span>Money left after bills</span><strong>{money(Number(currentReceipt.remainingIfWalkedAway))}</strong></p>}
+            </article>
+          </section>}
+
+          <section className="tradeoff-section" aria-labelledby="tradeoff-heading">
+            <div className="tradeoff-intro">
+              <p className="section-eyebrow">TRADE-OFF MACHINE</p>
+              <h2 id="tradeoff-heading">What else could this be?</h2>
+              <p>Add a thing and its price. You decide what one costs.</p>
+            </div>
+            {comparisons.map((comparison, index) => {
+              const result = currentComparisonResults?.find((entry) => entry.id === comparison.id)
+              const invalidPrice = comparison.price !== '' && Number(comparison.price) <= 0
+              const needsName = comparison.price !== '' && !comparison.name.trim()
+              return <div className="comparison-card" key={comparison.id}>
+                <div className="comparison-card-heading">
+                  <span>THING {index + 1}</span>
+                  <button type="button" className="remove-comparison" aria-label={`Remove ${comparison.name || `thing ${index + 1}`}`} onClick={() => removeComparison(comparison.id)}>Remove</button>
+                </div>
+                <div className="comparison-inputs">
+                  <label className="comparison-field" htmlFor={`${comparison.id}-name`}>Thing name
+                    <input id={`${comparison.id}-name`} type="text" maxLength={24} value={comparison.name} placeholder="boba run" onChange={(event) => updateComparison(comparison.id, { name: event.target.value })} />
+                  </label>
+                  <label className="comparison-field" htmlFor={`${comparison.id}-price`}>Price for one
+                    <span className="comparison-price"><span aria-hidden="true">$</span><input id={`${comparison.id}-price`} type="number" inputMode="decimal" min="0.01" step="0.01" value={comparison.price} onChange={(event) => updateComparison(comparison.id, { price: event.target.value })} /></span>
+                  </label>
+                </div>
+                <div className="comparison-suggestions" aria-label="Suggested names">
+                  {['boba run', 'movie ticket', 'burrito bowl'].map((suggestion) => <button key={suggestion} type="button" onClick={() => updateComparison(comparison.id, { name: suggestion })}>{suggestion}</button>)}
+                </div>
+                {needsName && <p className="comparison-hint" role="status">Add a name for this thing.</p>}
+                {invalidPrice && <p className="inline-error" role="alert">Enter a price greater than $0.</p>}
+                {result && <p className="comparison-result" role="status"><strong>{money(Number(currentReceipt.price))} = {tradeOffLabel(result.count, result.name)}</strong></p>}
+              </div>
+            })}
+            {comparisonLoading && <p className="comparison-progress" role="status">Counting your comparisons…</p>}
+            {comparisonError && <p className="inline-error" role="alert">{comparisonError}</p>}
+            {comparisons.length < 3 && <button type="button" className="add-comparison" onClick={addComparison}>{comparisons.length === 0 ? 'Add a thing to compare' : 'Add another thing'}</button>}
+          </section>
+        </>}
       </section>
     </div>
 

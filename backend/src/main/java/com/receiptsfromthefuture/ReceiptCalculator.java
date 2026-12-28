@@ -14,10 +14,13 @@ public class ReceiptCalculator {
         BigDecimal hours = request.price().divide(pay, 6, RoundingMode.HALF_UP);
 
         BigDecimal remaining = null;
+        BigDecimal remainingIfWalkedAway = null;
         String status = null;
         if (request.currentBalance() != null && request.billsBeforePayday() != null) {
-            remaining = request.currentBalance()
+            remainingIfWalkedAway = request.currentBalance()
                     .subtract(request.billsBeforePayday())
+                    .setScale(2, RoundingMode.HALF_UP);
+            remaining = remainingIfWalkedAway
                     .subtract(request.price())
                     .setScale(2, RoundingMode.HALF_UP);
             status = remaining.signum() < 0 ? "OVERDRAWN"
@@ -32,7 +35,8 @@ public class ReceiptCalculator {
         }
 
         return new ReceiptResult(request.item().trim(), request.price(), pay, hours,
-                remaining, status, request.savingsGoal(), weeksDelayed, noteFor(hours, status, weeksDelayed));
+                remaining, remainingIfWalkedAway, status, request.savingsGoal(), weeksDelayed,
+                noteFor(hours, status, weeksDelayed));
     }
 
     private String noteFor(BigDecimal hours, String status, BigDecimal weeksDelayed) {

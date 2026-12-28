@@ -15,3 +15,9 @@ export function shareableReceiptFields(receipt) {
     weeksDelayed: receipt.weeksDelayed,
   }
 }
+
+export function tradeOffLabel(count, name) {
+  if (count === 0) return 'Not even 1'
+  const quantityName = count === 1 || /s$/iu.test(name.trim()) ? name.trim() : `${name.trim()}s`
+  return `${count} ${quantityName}`
+}

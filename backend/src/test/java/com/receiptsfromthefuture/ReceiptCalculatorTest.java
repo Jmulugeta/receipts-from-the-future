@@ -11,12 +11,13 @@ class ReceiptCalculatorTest {
     private static BigDecimal d(String value) { return new BigDecimal(value); }
 
     @Test
-    void defaultsPayAndCalculatesHoursToTwoDecimals() {
+    void defaultsPayAndCalculatesHoursToSixDecimals() {
         var result = calculator.calculate(new ReceiptRequest("Textbook", d("25"), null, null, null, null, null));
         assertEquals(d("17.00"), result.hourlyPay());
         assertEquals(d("1.470588"), result.workHours());
         assertNull(result.status());
         assertNull(result.remainingAfterBillsAndPurchase());
+        assertNull(result.remainingIfWalkedAway());
     }
 
     @Test
@@ -30,8 +31,10 @@ class ReceiptCalculatorTest {
         assertNull(noDetails.weeksDelayed());
         assertEquals(d("11.764706"), result.workHours());
         assertEquals(d("0.00"), result.remainingAfterBillsAndPurchase());
+        assertEquals(d("200.00"), result.remainingIfWalkedAway());
         assertEquals("TIGHT", result.status());
         assertEquals(d("-100.00"), overdrawn.remainingAfterBillsAndPurchase());
+        assertEquals(d("100.00"), overdrawn.remainingIfWalkedAway());
         assertEquals("OVERDRAWN", overdrawn.status());
     }
 
@@ -41,6 +44,7 @@ class ReceiptCalculatorTest {
         var missingWeeklySavings = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null, d("1000"), null));
         var missingGoal = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null, null, d("25")));
         assertNull(missingBills.remainingAfterBillsAndPurchase());
+        assertNull(missingBills.remainingIfWalkedAway());
         assertNull(missingBills.status());
         assertNull(missingWeeklySavings.weeksDelayed());
         assertNull(missingGoal.weeksDelayed());

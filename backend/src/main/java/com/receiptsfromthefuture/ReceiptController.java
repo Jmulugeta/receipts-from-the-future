@@ -10,10 +10,16 @@ import java.util.Map;
 @RequestMapping("/api/receipt")
 public class ReceiptController {
     private final ReceiptCalculator calculator = new ReceiptCalculator();
+    private final TradeOffCalculator tradeOffCalculator = new TradeOffCalculator();
 
     @PostMapping
     public ReceiptResult calculate(@RequestBody ReceiptRequest request) {
         return calculator.calculate(request);
+    }
+
+    @PostMapping("/tradeoffs")
+    public java.util.List<TradeOffResult> calculateTradeOffs(@RequestBody TradeOffRequest request) {
+        return tradeOffCalculator.calculate(request);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
