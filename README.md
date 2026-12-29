@@ -4,7 +4,7 @@ A mobile-first purchase reflection tool for students. It calculates work time an
 
 ## Requirements
 
-- Java 17 or newer
+- Java 17 or newer.
 - Node.js 20.19+ or 22.12+
 
 ## Run the backend
