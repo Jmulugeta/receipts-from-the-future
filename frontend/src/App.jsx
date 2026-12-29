@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatWorkHours, receiptForSignature, shareableReceiptFields, tradeOffLabel } from './receiptState.js'
+import AuthPanel from './AuthPanel.jsx'
 
 const money = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
 const initial = { item: '', price: '', hourlyPay: '17', currentBalance: '', billsBeforePayday: '', savingsGoal: '', weeklySavings: '' }
@@ -428,7 +429,8 @@ export default function App() {
   return <main className={`page-shell${isPrinting ? ' future-printing' : ''}${isPrinting && currentReceipt?.status ? ' future-stamp-impact' : ''}`}>
     <header className="masthead">
       <a className="wordmark" href="#top" aria-label="Receipts From the Future home">R<span>F</span>F <i aria-hidden="true">◆</i></a>
-      <span className="privacy-note"><span aria-hidden="true">●</span> No sign-up · nothing saved</span>
+      <span className="privacy-note"><span aria-hidden="true">●</span> No purchase details saved</span>
+      <AuthPanel />
     </header>
 
     <section className="intro" id="top">
