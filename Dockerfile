@@ -6,7 +6,7 @@ ARG VITE_SUPABASE_ANON_KEY
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+RUN VITE_SUPABASE_URL="$VITE_SUPABASE_URL" VITE_SUPABASE_PUBLISHABLE_KEY="$VITE_SUPABASE_PUBLISHABLE_KEY" VITE_SUPABASE_ANON_KEY="$VITE_SUPABASE_ANON_KEY" npm run build
 
 FROM maven:3.10.3-eclipse-temurin-21-alpine AS backend-build
 WORKDIR /app/backend

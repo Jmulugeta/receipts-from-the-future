@@ -7,6 +7,15 @@ export function formatWorkHours(hours) {
   return value < 0.05 ? '<0.1' : value.toFixed(1)
 }
 
+export function formatProjectedDate(days, from = new Date()) {
+  if (days == null || !Number.isInteger(Number(days)) || Number(days) < 0) return null
+  const date = new Date(from)
+  if (Number.isNaN(date.getTime())) return null
+  date.setHours(12, 0, 0, 0)
+  date.setDate(date.getDate() + Number(days))
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
+}
+
 export function shareableReceiptFields(receipt) {
   return {
     item: receipt.item,

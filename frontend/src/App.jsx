@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { formatWorkHours, receiptForSignature, shareableReceiptFields, tradeOffLabel } from './receiptState.js'
+import { formatProjectedDate, formatWorkHours, receiptForSignature, shareableReceiptFields, tradeOffLabel } from './receiptState.js'
 import AuthPanel from './AuthPanel.jsx'
 
 const money = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
-const initial = { item: '', price: '', hourlyPay: '17', currentBalance: '', billsBeforePayday: '', savingsGoal: '', weeklySavings: '' }
+const initial = { item: '', price: '', hourlyPay: '17', workHoursPerDay: '8', currentBalance: '', billsBeforePayday: '', savingsGoal: '', currentSavings: '', weeklySavings: '' }
+const starterEquivalents = [
+  { id: 'equivalent-boba', name: 'Boba purchases', price: '' },
+  { id: 'equivalent-groceries', name: 'Grocery trips', price: '' },
+  { id: 'equivalent-gas', name: 'Gas fill-ups', price: '' },
+  { id: 'equivalent-movies', name: 'Movie nights', price: '' },
+  { id: 'equivalent-meals', name: 'Restaurant meals', price: '' },
+]
 
 // API transport stays separate from the view and from the backend's calculation service.
 async function getReceipt(values) {
   const body = { item: values.item.trim(), price: values.price, hourlyPay: values.hourlyPay || '17' }
-  for (const key of ['currentBalance', 'billsBeforePayday', 'savingsGoal', 'weeklySavings']) {
+  for (const key of ['workHoursPerDay', 'currentBalance', 'billsBeforePayday', 'savingsGoal', 'currentSavings', 'weeklySavings']) {
     if (values[key] !== '') body[key] = values[key]
   }
   let response
@@ -211,7 +218,7 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [choice, setChoice] = useState('')
   const [showBothFutures, setShowBothFutures] = useState(false)
-  const [comparisons, setComparisons] = useState([])
+  const [comparisons, setComparisons] = useState(starterEquivalents)
   const [comparisonResults, setComparisonResults] = useState(null)
   const [comparisonResultSignature, setComparisonResultSignature] = useState('')
   const [comparisonLoading, setComparisonLoading] = useState(false)
@@ -220,15 +227,19 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(false)
   const [animationKey, setAnimationKey] = useState('')
   const [animationStartedAt, setAnimationStartedAt] = useState(0)
+  const [printSequence, setPrintSequence] = useState(0)
   const [sharing, setSharing] = useState(false)
   const [shareMessage, setShareMessage] = useState('')
   const [shareError, setShareError] = useState('')
   const audioContextRef = useRef(null)
-  const comparisonIdRef = useRef(0)
+  const comparisonIdRef = useRef(starterEquivalents.length)
+  const latestValuesRef = useRef(initial)
+  const generationIdRef = useRef(0)
+  const replayTimerRef = useRef(null)
   const canCalculate = values.item.trim() !== '' && values.price !== ''
   const signature = useMemo(() => JSON.stringify(values), [values])
   const currentReceipt = receiptForSignature(receipt, receiptSignature, signature)
-  const printKey = currentReceipt ? JSON.stringify(currentReceipt) : ''
+  const printKey = currentReceipt ? `${JSON.stringify(currentReceipt)}:${printSequence}` : ''
   const comparisonSignature = JSON.stringify({ input: signature, price: currentReceipt?.price ?? null, comparisons })
   const currentComparisonResults = receiptForSignature(comparisonResults, comparisonResultSignature, comparisonSignature)
   const printerDates = useMemo(() => {
@@ -239,38 +250,65 @@ export default function App() {
     return { today: format(today), future: format(future) }
   }, [])
   const isPrinting = Boolean(currentReceipt && animationKey === printKey && !choice)
-  const weeklySavingsIsZero = values.savingsGoal !== '' && values.weeklySavings !== '' && Number(values.weeklySavings) === 0
-
   function update(key, value) {
-    setValues((previous) => ({ ...previous, [key]: value }))
+    generationIdRef.current += 1
+    if (replayTimerRef.current) clearTimeout(replayTimerRef.current)
+    setValues((previous) => {
+      const next = { ...previous, [key]: value }
+      latestValuesRef.current = next
+      return next
+    })
     setChoice('')
     setShowBothFutures(false)
     setError('')
-    setLoading(true)
+    setLoading(false)
     setAnimationKey('')
+    setSubmitted(false)
     setShareMessage('')
     setShareError('')
     setComparisonError('')
+    setReceipt(null)
+    setReceiptSignature('')
   }
 
-  useEffect(() => {
-    if (!canCalculate) { setReceipt(null); setReceiptSignature(''); setLoading(false); return }
-    let active = true
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (!values.item.trim()) { setError('Add an item name to print your receipt.'); document.getElementById('item')?.focus(); return }
+    if (values.price === '') { setError('Add a price to see the work hours.'); document.getElementById('price')?.focus(); return }
+    if (!Number.isFinite(Number(values.price)) || Number(values.price) <= 0) {
+      setError('Price must be greater than $0.')
+      document.getElementById('price')?.focus()
+      return
+    }
+    const requestId = ++generationIdRef.current
+    const requestValues = { ...values }
+    const requestSignature = JSON.stringify(requestValues)
     setLoading(true)
-    const timer = setTimeout(async () => {
-      try {
-        const result = await getReceipt(values)
-        if (active) { setReceipt(result); setReceiptSignature(signature); setError('') }
-      } catch (requestError) {
-        if (active) { setReceipt(null); setReceiptSignature(''); setError(requestError.message) }
-      } finally {
-        if (active) setLoading(false)
+    setReceipt(null)
+    setReceiptSignature('')
+    setAnimationKey('')
+    setError('')
+    setChoice('')
+    setShareMessage('')
+    setShareError('')
+    try {
+      const result = await getReceipt(requestValues)
+      if (requestId === generationIdRef.current && requestSignature === JSON.stringify(latestValuesRef.current)) {
+        setReceipt(result)
+        setReceiptSignature(requestSignature)
+        setPrintSequence((sequence) => sequence + 1)
       }
-    }, 180)
-    return () => { active = false; clearTimeout(timer) }
-  // signature captures every ephemeral field; no values are persisted.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, canCalculate])
+    } catch (requestError) {
+      if (requestId === generationIdRef.current) {
+        setReceipt(null)
+        setReceiptSignature('')
+        setError(requestError.message)
+      }
+    } finally {
+      if (requestId === generationIdRef.current) setLoading(false)
+    }
+  }
 
   useEffect(() => {
     if (!currentReceipt || comparisons.length === 0) {
@@ -333,13 +371,6 @@ export default function App() {
     return () => clearTimeout(finishTimer)
   }, [printKey])
 
-  function handleSubmit(event) {
-    event.preventDefault()
-    setSubmitted(true)
-    if (!values.item.trim()) { setError('Add an item name to print your receipt.'); document.getElementById('item')?.focus(); return }
-    if (values.price === '') { setError('Add a price to see the work hours.'); document.getElementById('price')?.focus(); return }
-  }
-
   function togglePrinterSound(event) {
     const enabled = event.target.checked
     setSoundEnabled(enabled)
@@ -356,8 +387,26 @@ export default function App() {
     setAnimationKey('')
   }
 
+  function replayPrint() {
+    if (!currentReceipt) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setAnimationKey('')
+      return
+    }
+    if (replayTimerRef.current) clearTimeout(replayTimerRef.current)
+    const key = printKey
+    setChoice('')
+    setAnimationStartedAt(Date.now())
+    setAnimationKey('')
+    window.requestAnimationFrame(() => setAnimationKey(key))
+    replayTimerRef.current = setTimeout(() => {
+      setAnimationKey((current) => current === key ? '' : current)
+      replayTimerRef.current = null
+    }, 2550)
+  }
+
   function addComparison() {
-    if (comparisons.length >= 3) return
+    if (comparisons.length >= 8) return
     comparisonIdRef.current += 1
     const id = `comparison-${comparisonIdRef.current}`
     setComparisons((previous) => [...previous, { id, name: '', price: '' }])
@@ -412,7 +461,7 @@ export default function App() {
 
   useEffect(() => {
     if (!currentReceipt || !isPrinting || choice || !soundEnabled || !audioContextRef.current) return
-    const lineCount = currentReceipt.status ? 14 : 13
+    const lineCount = 10
     const elapsed = Date.now() - animationStartedAt
     const timers = []
     for (let index = 0; index < lineCount; index += 1) {
@@ -426,6 +475,11 @@ export default function App() {
   }, [animationKey, animationStartedAt, printKey, choice, soundEnabled])
 
   const statusClass = currentReceipt?.status?.toLowerCase()
+  const workHoursValue = Number(currentReceipt?.workHours || 0)
+  const timeBars = currentReceipt ? Array.from({ length: Math.min(24, Math.max(1, Math.ceil(workHoursValue))) }, (_, index) =>
+    Math.max(0, Math.min(1, workHoursValue - index)),
+  ) : []
+  const goalDateAnchor = new Date()
   return <main className={`page-shell${isPrinting ? ' future-printing' : ''}${isPrinting && currentReceipt?.status ? ' future-stamp-impact' : ''}`}>
     <header className="masthead">
       <a className="wordmark" href="#top" aria-label="Receipts From the Future home">R<span>F</span>F <i aria-hidden="true">◆</i></a>
@@ -446,17 +500,21 @@ export default function App() {
         <Field id="price" label="Price" prefix="$" min="0.01" value={values.price} onChange={(v) => update('price', v)} required hint="Enter an amount greater than $0." />
         {submitted && !canCalculate && <p className="inline-error" role="alert">{error}</p>}
 
-        <button className="print-submit" type="submit">Print receipt <span aria-hidden="true">↘</span></button>
+        <button className="print-submit" type="submit" disabled={loading}>{loading ? 'Generating…' : 'Generate receipt'} <span aria-hidden="true">↘</span></button>
         <details className="optional-details">
           <summary><span className="step-number">02</span><span><strong>Unlock the full receipt</strong><small>Pay, bills, balance, and a savings goal</small></span><span className="disclosure-mark" aria-hidden="true">+</span></summary>
           <div className="optional-content">
             <Field id="hourlyPay" label="Take-home pay per hour" prefix="$" min="0.01" value={values.hourlyPay} onChange={(v) => update('hourlyPay', v)} hint="Default is $17/hour. Change it to your take-home pay." />
+            <Field id="workHoursPerDay" label="Hours in a workday" value={values.workHoursPerDay} onChange={(v) => update('workHoursPerDay', v)} min="0.01" hint="Default is 8 hours. Change it to match your workday." />
             <div className="optional-grid">
               <Field id="currentBalance" label="Money you have now" prefix="$" value={values.currentBalance} onChange={(v) => update('currentBalance', v)} />
               <Field id="billsBeforePayday" label="Bills before payday" prefix="$" value={values.billsBeforePayday} onChange={(v) => update('billsBeforePayday', v)} />
             </div>
             <div className="optional-grid">
               <Field id="savingsGoal" label="Savings goal amount" prefix="$" value={values.savingsGoal} onChange={(v) => update('savingsGoal', v)} />
+              <Field id="currentSavings" label="Already saved toward it" prefix="$" value={values.currentSavings} onChange={(v) => update('currentSavings', v)} />
+            </div>
+            <div className="optional-grid">
               <Field id="weeklySavings" label="Saved each week" prefix="$" value={values.weeklySavings} onChange={(v) => update('weeklySavings', v)} />
             </div>
           </div>
@@ -465,46 +523,105 @@ export default function App() {
 
       <section className="receipt-column" aria-label="Your purchase receipt">
         <div className="printer-hardware">
-        <div className="printer-console" aria-hidden="true">
-          <span className="printer-console-label">DESTINATION DATE · +30 DAYS</span>
-          <span className="date-window"><span className="date-wheel">
-            <span className="date-now">{printerDates.today}</span>
-            <span className="date-future">{printerDates.future}</span>
-          </span></span>
-          <span className="printer-ready-light" />
-        </div>
-        <div className={`printer-slot${isPrinting ? ' printer-slot-open' : ''}`} aria-hidden="true"><span /></div>
-        <div className="printer-controls">
-          {isPrinting && <button type="button" className="skip-print" aria-label="Skip receipt animation" aria-controls="future-receipt" onClick={() => setAnimationKey('')}>Skip print</button>}
-          <label className="sound-toggle"><input type="checkbox" checked={soundEnabled} onChange={togglePrinterSound} /> Printer sound <span>{soundEnabled ? 'on' : 'off'}</span></label>
-        </div>
+          <div className="printer-console" aria-hidden="true">
+            <span className="printer-console-label">DESTINATION DATE Â· +30 DAYS</span>
+            <span className="date-window"><span className="date-wheel">
+              <span className="date-now">{printerDates.today}</span>
+              <span className="date-future">{printerDates.future}</span>
+            </span></span>
+            <span className="printer-ready-light" />
+          </div>
+          <div className={`printer-slot${isPrinting || loading ? ' printer-slot-open' : ''}`} aria-hidden="true"><span /></div>
+          {loading && <p className="printer-status" role="status"><span aria-hidden="true" />Generating your future receipt…</p>}
+          <div className="printer-controls">
+            {isPrinting && <button type="button" className="skip-print" aria-label="Skip receipt animation" aria-controls="future-receipt" onClick={() => setAnimationKey('')}>Skip print</button>}
+            {currentReceipt && !isPrinting && <button type="button" className="replay-print" onClick={replayPrint}>Replay print</button>}
+            <label className="sound-toggle"><input type="checkbox" checked={soundEnabled} onChange={togglePrinterSound} /> Printer sound <span>{soundEnabled ? 'on' : 'off'}</span></label>
+          </div>
         </div>
         <div id="future-receipt" key={printKey || 'empty'} className={`receipt${isPrinting ? ' receipt-printing' : ''}${choice === 'buy' ? ' receipt-torn' : ''}${choice === 'walk' ? ' receipt-crumpled' : ''}`} aria-live="polite" aria-busy={loading || isPrinting}>
           <PrintLine index={0}><div className="receipt-top"><span className="receipt-star" aria-hidden="true">◆</span><p>RECEIPT FROM<br />+30 DAYS</p><span className="receipt-star" aria-hidden="true">◆</span></div></PrintLine>
-          <PrintLine index={1}><p className="receipt-date">FUTURE YOU SUPPLY CO. <span>·</span> No. 003017</p></PrintLine>
-          {!canCalculate ? <PrintLine index={2}><div className="empty-receipt"><span aria-hidden="true">▤</span><p>Your receipt will appear here.</p><small>Start with an item and its price.</small></div></PrintLine> : !currentReceipt ? <PrintLine index={2}><div className="receipt-pending" role="status">{loading ? 'Calculating your receipt…' : 'Receipt not ready yet.'}{error && <p className="inline-error" role="alert">{error}</p>}</div></PrintLine> : <>
-            <PrintLine index={2}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={3}><div className="receipt-item"><span>{currentReceipt.item}</span><strong>{money(Number(currentReceipt.price))}</strong></div></PrintLine>
-            <PrintLine index={4}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={5}><><p className="receipt-label">WORK HOURS</p><p className="big-number">{formatWorkHours(currentReceipt.workHours)} <span>hours</span></p><p className="receipt-caption">at {money(Number(currentReceipt.hourlyPay))} take-home / hour</p></></PrintLine>
-            <PrintLine index={6}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={7}><p className="receipt-row"><span>Money left after bills + purchase</span><strong>{currentReceipt.remainingAfterBillsAndPurchase != null ? money(Number(currentReceipt.remainingAfterBillsAndPurchase)) : <span className="locked">add to unlock</span>}</strong></p></PrintLine>
-            <PrintLine index={8}><><p className="receipt-row"><span>Goal delay</span><strong>{currentReceipt.weeksDelayed != null ? `${currentReceipt.weeksDelayed} ${Number(currentReceipt.weeksDelayed) === 1 ? 'week' : 'weeks'}` : <span className="locked">{weeklySavingsIsZero ? 'weekly savings must be above $0' : 'add to unlock'}</span>}</strong></p><p className="receipt-caption">Add a savings goal and weekly savings to unlock.</p></></PrintLine>
-            <PrintLine index={9}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            <PrintLine index={10}><p className="future-note">{currentReceipt.futureYouNote}</p></PrintLine>
-            <PrintLine index={11}><div className="dashes" aria-hidden="true">--------------------------------</div></PrintLine>
-            {currentReceipt.status && <PrintLine index={12}><p className={`stamp ${statusClass}`}>{currentReceipt.status}</p></PrintLine>}
+          <PrintLine index={1}><p className="receipt-date">THE COST BREAKDOWN MACHINE <span>·</span> No. 003017</p></PrintLine>
+          {!currentReceipt ? <PrintLine index={2}><div className="receipt-pending" role="status">{error ? <span className="inline-error" role="alert">{error}</span> : canCalculate ? 'Ready when you are. Generate a receipt to begin.' : 'Add an item and price to begin.'}</div></PrintLine> : <>
+            <PrintLine index={2}><div className="receipt-item"><span>{currentReceipt.item}</span><strong>{money(Number(currentReceipt.price))}</strong></div></PrintLine>
+            <PrintLine index={3}><section className="receipt-section time-section" aria-labelledby="time-cost-heading">
+              <p className="section-eyebrow">01 / TIME COST</p>
+              <h2 id="time-cost-heading" className="big-number">{formatWorkHours(currentReceipt.workHours)} <span>work hours</span></h2>
+              <p className="receipt-caption">Using {money(Number(currentReceipt.hourlyPay))} take-home pay per hour.</p>
+              <p className="time-workdays"><strong>{Number(currentReceipt.workDays).toFixed(1)}</strong> standard workdays <span>(at {Number(currentReceipt.workHoursPerDay)} hours per day)</span></p>
+              <div className="time-visual" role="img" aria-label={`${formatWorkHours(currentReceipt.workHours)} work hours, shown as hourly blocks`}>
+                {timeBars.map((filled, index) => <span className="time-tick" key={index}><i style={{ width: `${filled * 100}%` }} /></span>)}
+              </div>
+              {workHoursValue > timeBars.length && <small className="time-visual-note">First {timeBars.length} hours shown.</small>}
+            </section></PrintLine>
+            <PrintLine index={4}><section className="receipt-section equivalents-section" aria-labelledby="equivalents-heading">
+              <p className="section-eyebrow">02 / EVERYDAY EQUIVALENTS</p>
+              <h2 id="equivalents-heading">What Else Could This Money Be?</h2>
+              <p className="receipt-caption">Alternative uses of this money, not actual savings or guaranteed outcomes. Set costs that fit your life.</p>
+              {comparisons.map((comparison, index) => {
+                const result = currentComparisonResults?.find((entry) => entry.id === comparison.id)
+                const invalidPrice = comparison.price !== '' && (!Number.isFinite(Number(comparison.price)) || Number(comparison.price) <= 0)
+                const needsName = comparison.price !== '' && !comparison.name.trim()
+                return <div className="equivalent-row" key={comparison.id}>
+                  <div className="equivalent-heading">
+                    <label htmlFor={`${comparison.id}-name`}>Expense {index + 1}</label>
+                    {index >= starterEquivalents.length && <button type="button" className="remove-comparison" aria-label={`Remove ${comparison.name || `expense ${index + 1}`}`} onClick={() => removeComparison(comparison.id)}>Remove</button>}
+                  </div>
+                  <div className="equivalent-inputs">
+                    <input id={`${comparison.id}-name`} type="text" maxLength={24} value={comparison.name} aria-label={`Expense ${index + 1} name`} onChange={(event) => updateComparison(comparison.id, { name: event.target.value })} />
+                    <label className="comparison-field" htmlFor={`${comparison.id}-price`}>Typical cost
+                      <span className="comparison-price"><span aria-hidden="true">$</span><input id={`${comparison.id}-price`} type="number" inputMode="decimal" min="0.01" step="0.01" value={comparison.price} onChange={(event) => updateComparison(comparison.id, { price: event.target.value })} /></span>
+                    </label>
+                  </div>
+                  {needsName && <p className="comparison-hint" role="status">Add an expense name.</p>}
+                  {invalidPrice && <p className="inline-error" role="alert">Enter a cost greater than zero.</p>}
+                  {result ? <p className="comparison-result" role="status"><strong>{money(Number(currentReceipt.price))} = {tradeOffLabel(Number(result.count), result.name)}</strong></p> : <p className="comparison-hint">Add a typical cost to see the equivalent.</p>}
+                </div>
+              })}
+              {comparisonLoading && <p className="comparison-progress" role="status">Counting your equivalents…</p>}
+              {comparisonError && <p className="inline-error" role="alert">{comparisonError}</p>}
+              {comparisons.length < 8 && <button type="button" className="add-comparison" onClick={addComparison}>Add your own expense</button>}
+            </section></PrintLine>
+            <PrintLine index={5}><section className="receipt-section goal-section" aria-labelledby="goal-heading">
+              <p className="section-eyebrow">03 / SAVINGS GOAL DISPLACEMENT</p>
+              <h2 id="goal-heading">Your goal, with this purchase in the picture</h2>
+              {currentReceipt.savingsGoal == null ? <div className="goal-empty">
+                <p>No savings goal yet. A goal can make the trade-off easier to picture.</p>
+                <button type="button" onClick={() => { const details = document.querySelector('.optional-details'); if (details) details.open = true; document.getElementById('savingsGoal')?.focus() }}>Add a goal to this receipt</button>
+              </div> : <>
+                <p className="receipt-row"><span>Target</span><strong>{money(Number(currentReceipt.savingsGoal))}</strong></p>
+                <p className="receipt-row"><span>Already saved</span><strong>{currentReceipt.currentSavings != null ? money(Number(currentReceipt.currentSavings)) : <span className="locked">add to unlock</span>}</strong></p>
+                <p className="receipt-row"><span>Still needed, no purchase</span><strong>{currentReceipt.remainingToGoal != null ? money(Number(currentReceipt.remainingToGoal)) : <span className="locked">add current savings</span>}</strong></p>
+                <p className="receipt-row"><span>Still needed, with purchase</span><strong>{currentReceipt.remainingToGoalAfterPurchase != null ? money(Number(currentReceipt.remainingToGoalAfterPurchase)) : <span className="locked">add current savings</span>}</strong></p>
+                {currentReceipt.goalDaysWithoutPurchase != null && currentReceipt.goalDaysWithPurchase != null ? <>
+                  <p className="goal-date-row"><span>Projected without purchase</span><strong>{formatProjectedDate(Number(currentReceipt.goalDaysWithoutPurchase), goalDateAnchor)}</strong></p>
+                  <p className="goal-date-row"><span>Projected with purchase</span><strong>{formatProjectedDate(Number(currentReceipt.goalDaysWithPurchase), goalDateAnchor)}</strong></p>
+                  <p className="goal-delay-note">This purchase adds {currentReceipt.goalDelayDays} days. Assumes the purchase comes from goal savings and weekly contributions are spread evenly across seven days.</p>
+                </> : <p className="goal-missing">{currentReceipt.currentSavings == null ? 'Add how much you have already saved to project completion dates.' : 'Add weekly savings above zero to project completion dates.'}</p>}
+              </>}
+            </section></PrintLine>
+            <PrintLine index={6}><>
+              <p className="receipt-row"><span>Money left after bills + purchase</span><strong>{currentReceipt.remainingAfterBillsAndPurchase != null ? money(Number(currentReceipt.remainingAfterBillsAndPurchase)) : <span className="locked">add to unlock</span>}</strong></p>
+              {currentReceipt.status && <p className={`stamp ${statusClass}`}>{currentReceipt.status}</p>}
+            </></PrintLine>
+            <PrintLine index={7}><p className="future-note">{currentReceipt.futureYouNote}</p></PrintLine>
+            <PrintLine index={8}><section className="receipt-decision" aria-labelledby="decision-heading">
+              <p className="section-eyebrow">04 / YOUR CALL</p>
+              <h2 id="decision-heading">Is it still worth it?</h2>
+              <p>No score, no judgment. This one is yours to decide.</p>
+            </section></PrintLine>
+            <PrintLine index={9}><p className="receipt-foot">NO JUDGMENT. JUST A LITTLE PERSPECTIVE.</p></PrintLine>
           </>}
-          {canCalculate && currentReceipt && <PrintLine index={currentReceipt.status ? 13 : 12}><p className="receipt-foot">NO JUDGMENT. JUST A LITTLE PERSPECTIVE.</p></PrintLine>}
         </div>
-        {canCalculate && <div className="decision-area">
-          <p className="decision-prompt">What feels right?</p>
-          <div className="decision-buttons">
-            <button type="button" className="buy-button" disabled={!currentReceipt} onClick={() => choose('buy')}>Buy it</button>
-            <button type="button" className="walk-button" disabled={!currentReceipt} onClick={() => choose('walk')}>Walk away</button>
-          </div>
-          {choice && <p className="choice-message" role="status">{choice === 'buy' ? 'Receipt claimed. Hope it brings you joy.' : 'Receipt tucked away. Future You says, “Nice pause.”'}</p>}
-          {currentReceipt && <button type="button" className="share-button" onClick={shareReceipt} disabled={sharing}>{sharing ? 'Preparing receipt…' : 'Share my receipt'}</button>}
+        {currentReceipt && <div className="decision-area">
+          {choice ? <div className="decision-confirmation">
+            <p className="choice-message" role="status">{choice === 'buy' ? 'You chose to buy it. Hope it brings you joy.' : 'You chose to walk away. Nice pause.'}</p>
+            <button type="button" className="revisit-decision" onClick={() => setChoice('')}>Revisit your decision</button>
+          </div> : <div className="decision-buttons">
+            <button type="button" className="buy-button" disabled={isPrinting} onClick={() => choose('buy')}>Buy it</button>
+            <button type="button" className="walk-button" disabled={isPrinting} onClick={() => choose('walk')}>Walk away</button>
+          </div>}
+          <button type="button" className="share-button" onClick={shareReceipt} disabled={sharing || isPrinting}>{sharing ? 'Preparing receipt…' : 'Share my receipt'}</button>
           {shareMessage && <p className="share-feedback" role="status">{shareMessage}</p>}
           {shareError && <p className="inline-error share-error" role="alert">{shareError}</p>}
         </div>}
@@ -529,44 +646,7 @@ export default function App() {
               {currentReceipt.remainingIfWalkedAway != null && <p className="future-detail"><span>Money left after bills</span><strong>{money(Number(currentReceipt.remainingIfWalkedAway))}</strong></p>}
             </article>
           </section>}
-
-          <section className="tradeoff-section" aria-labelledby="tradeoff-heading">
-            <div className="tradeoff-intro">
-              <p className="section-eyebrow">TRADE-OFF MACHINE</p>
-              <h2 id="tradeoff-heading">What else could this be?</h2>
-              <p>Add a thing and its price. You decide what one costs.</p>
-            </div>
-            {comparisons.map((comparison, index) => {
-              const result = currentComparisonResults?.find((entry) => entry.id === comparison.id)
-              const invalidPrice = comparison.price !== '' && Number(comparison.price) <= 0
-              const needsName = comparison.price !== '' && !comparison.name.trim()
-              return <div className="comparison-card" key={comparison.id}>
-                <div className="comparison-card-heading">
-                  <span>THING {index + 1}</span>
-                  <button type="button" className="remove-comparison" aria-label={`Remove ${comparison.name || `thing ${index + 1}`}`} onClick={() => removeComparison(comparison.id)}>Remove</button>
-                </div>
-                <div className="comparison-inputs">
-                  <label className="comparison-field" htmlFor={`${comparison.id}-name`}>Thing name
-                    <input id={`${comparison.id}-name`} type="text" maxLength={24} value={comparison.name} placeholder="boba run" onChange={(event) => updateComparison(comparison.id, { name: event.target.value })} />
-                  </label>
-                  <label className="comparison-field" htmlFor={`${comparison.id}-price`}>Price for one
-                    <span className="comparison-price"><span aria-hidden="true">$</span><input id={`${comparison.id}-price`} type="number" inputMode="decimal" min="0.01" step="0.01" value={comparison.price} onChange={(event) => updateComparison(comparison.id, { price: event.target.value })} /></span>
-                  </label>
-                </div>
-                <div className="comparison-suggestions" aria-label="Suggested names">
-                  {['boba run', 'movie ticket', 'burrito bowl'].map((suggestion) => <button key={suggestion} type="button" onClick={() => updateComparison(comparison.id, { name: suggestion })}>{suggestion}</button>)}
-                </div>
-                {needsName && <p className="comparison-hint" role="status">Add a name for this thing.</p>}
-                {invalidPrice && <p className="inline-error" role="alert">Enter a price greater than $0.</p>}
-                {result && <p className="comparison-result" role="status"><strong>{money(Number(currentReceipt.price))} = {tradeOffLabel(result.count, result.name)}</strong></p>}
-              </div>
-            })}
-            {comparisonLoading && <p className="comparison-progress" role="status">Counting your comparisons…</p>}
-            {comparisonError && <p className="inline-error" role="alert">{comparisonError}</p>}
-            {comparisons.length < 3 && <button type="button" className="add-comparison" onClick={addComparison}>{comparisons.length === 0 ? 'Add a thing to compare' : 'Add another thing'}</button>}
-          </section>
-        </>}
-      </section>
+        </>}      </section>
     </div>
 
     <footer><p>Your numbers stay in this visit only. Refreshing clears them.</p><p>Made for real life, not perfect budgets.</p></footer>

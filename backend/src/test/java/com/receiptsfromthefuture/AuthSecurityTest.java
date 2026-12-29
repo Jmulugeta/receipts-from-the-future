@@ -61,9 +61,16 @@ class AuthSecurityTest {
     void receiptCalculationStillWorksWithoutSigningIn() throws Exception {
         mockMvc.perform(post("/api/receipt")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"item\":\"Notebook\",\"price\":\"20.00\"}"))
+                        .content("{\"item\":\"Notebook\",\"price\":\"20.00\",\"workHoursPerDay\":\"5\",\"currentBalance\":\"50\",\"billsBeforePayday\":\"10\",\"savingsGoal\":\"100\",\"currentSavings\":\"20\",\"weeklySavings\":\"20\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.item").value("Notebook"));
+                .andExpect(jsonPath("$.item").value("Notebook"))
+                .andExpect(jsonPath("$.workHours").value(1.176471))
+                .andExpect(jsonPath("$.workDays").value(0.24))
+                .andExpect(jsonPath("$.status").value("TIGHT"))
+                .andExpect(jsonPath("$.remainingAfterBillsAndPurchase").value(20.00))
+                .andExpect(jsonPath("$.goalDaysWithoutPurchase").value(28))
+                .andExpect(jsonPath("$.goalDaysWithPurchase").value(35))
+                .andExpect(jsonPath("$.goalDelayDays").value(7));
     }
 
     private String token(String signingSecret) {

@@ -9,7 +9,7 @@ import java.util.Set;
 
 /** Pure price comparison rules for the trade-off machine. */
 public class TradeOffCalculator {
-    private static final int MAX_COMPARISONS = 3;
+    private static final int MAX_COMPARISONS = 8;
     private static final int MAX_NAME_LENGTH = 24;
     private static final int MAX_ID_LENGTH = 40;
 
@@ -31,7 +31,7 @@ public class TradeOffCalculator {
         if (request.comparisons() == null || request.comparisons().isEmpty())
             throw new IllegalArgumentException("Add at least one thing to compare.");
         if (request.comparisons().size() > MAX_COMPARISONS)
-            throw new IllegalArgumentException("Compare up to three things at a time.");
+            throw new IllegalArgumentException("Compare up to eight things at a time.");
 
         Set<String> ids = new HashSet<>();
         for (TradeOffItemRequest comparison : request.comparisons()) {

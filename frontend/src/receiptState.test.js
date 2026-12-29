@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatWorkHours, receiptForSignature, shareableReceiptFields, tradeOffLabel } from './receiptState.js'
+import { formatProjectedDate, formatWorkHours, receiptForSignature, shareableReceiptFields, tradeOffLabel } from './receiptState.js'
 
 test('an old receipt is hidden as soon as any input signature changes', () => {
   const oldReceipt = { item: 'Textbook', price: 40 }
@@ -17,6 +17,13 @@ test('trade-off counts are hidden until they match the current receipt inputs', 
 test('work hours display to one decimal place', () => {
   assert.equal(formatWorkHours(200 / 17), '11.8')
   assert.equal(formatWorkHours(0.004), '<0.1')
+})
+
+test('projected goal dates use the backend day offset and stay missing without one', () => {
+  assert.equal(formatProjectedDate(0, new Date(2026, 0, 31)), 'Jan 31, 2026')
+  assert.equal(formatProjectedDate(1, new Date(2026, 0, 31)), 'Feb 1, 2026')
+  assert.equal(formatProjectedDate(null), null)
+  assert.equal(formatProjectedDate(-1), null)
 })
 
 test('share image receives only the approved receipt fields', () => {

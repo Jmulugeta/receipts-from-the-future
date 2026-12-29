@@ -15,6 +15,8 @@ class ReceiptCalculatorTest {
         var result = calculator.calculate(new ReceiptRequest("Textbook", d("25"), null, null, null, null, null));
         assertEquals(d("17.00"), result.hourlyPay());
         assertEquals(d("1.470588"), result.workHours());
+        assertEquals(d("8.00"), result.workHoursPerDay());
+        assertEquals(d("0.18"), result.workDays());
         assertNull(result.status());
         assertNull(result.remainingAfterBillsAndPurchase());
         assertNull(result.remainingIfWalkedAway());
@@ -74,6 +76,36 @@ class ReceiptCalculatorTest {
     }
 
     @Test
+    void goalProjectionUsesCurrentSavingsAndRoundsProjectedDatesUpToWholeDays() {
+        var result = calculator.calculate(new ReceiptRequest("Textbook", d("200"), d("17"), null, null,
+                d("1000"), d("100"), d("250"), d("8")));
+
+        assertEquals(d("750.00"), result.remainingToGoal());
+        assertEquals(d("950.00"), result.remainingToGoalAfterPurchase());
+        assertEquals(d("53"), result.goalDaysWithoutPurchase());
+        assertEquals(d("67"), result.goalDaysWithPurchase());
+        assertEquals(d("14"), result.goalDelayDays());
+    }
+
+    @Test
+    void missingGoalInputsOrZeroWeeklySavingsDoNotInventCompletionDates() {
+        var missingCurrentSavings = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null,
+                d("1000"), d("25"), null, d("8")));
+        var zeroWeeklySavings = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null,
+                d("1000"), d("0"), d("250"), d("8")));
+        var missingGoal = calculator.calculate(new ReceiptRequest("Textbook", d("200"), null, null, null,
+                null, d("25"), d("250"), d("8")));
+
+        assertNull(missingCurrentSavings.remainingToGoal());
+        assertNull(missingCurrentSavings.goalDaysWithoutPurchase());
+        assertNull(zeroWeeklySavings.goalDaysWithPurchase());
+        assertNull(zeroWeeklySavings.goalDelayDays());
+        assertEquals(d("750.00"), zeroWeeklySavings.remainingToGoal());
+        assertNull(missingGoal.remainingToGoal());
+        assertNull(missingGoal.goalDaysWithoutPurchase());
+    }
+
+    @Test
     void rejectsZeroPayAndNegativeAmounts() {
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), d("0"), null, null, null, null)));
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("0"), null, null, null, null, null)));
@@ -83,6 +115,8 @@ class ReceiptCalculatorTest {
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, d("10"), d("-1"), null, null)));
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, null, null, d("-1"), null)));
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, null, null, null, d("-1"))));
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, null, null, null, null, d("-1"), null)));
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculate(new ReceiptRequest("Book", d("1"), null, null, null, null, null, null, d("0"))));
     }
 
     @Test

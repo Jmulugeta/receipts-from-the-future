@@ -12,5 +12,13 @@ public record ReceiptResult(
         String status,
         BigDecimal savingsGoal,
         BigDecimal weeksDelayed,
-        String futureYouNote
+        String futureYouNote,
+        BigDecimal workHoursPerDay,
+        BigDecimal workDays,
+        BigDecimal currentSavings,
+        BigDecimal remainingToGoal,
+        BigDecimal remainingToGoalAfterPurchase,
+        BigDecimal goalDaysWithoutPurchase,
+        BigDecimal goalDaysWithPurchase,
+        BigDecimal goalDelayDays
 ) {}
